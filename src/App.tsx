@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   UserAccount,
   ShiftSchedule,
@@ -17,9 +17,40 @@ import {
 import { INITIAL_SETTINGS } from './data/initialData';
 import { isInvalidNurseAccount, isRecapOrSummaryIdentifier } from './utils/bedValidation';
 import { getTodayDateString, getDoctorNickname } from './utils/scheduler';
-import { supabaseApi, HealthResponse } from './services/supabaseApi';
+import { supabaseApi, HealthResponse, ApiAuthError, setApiAccessToken } from './services/supabaseApi';
 import { Navbar } from './components/Navbar';
-import { Activity, ShieldCheck, RefreshCw, HeartPulse, AlertTriangle, X, Database, Copy, Check } from 'lucide-react';
+import { Activity, ShieldCheck, RefreshCw, HeartPulse, Database, Copy, Check, Lock, KeyRound } from 'lucide-react';
+
+function computeRecordDelta<T extends { id: string }>(
+  prev: T[],
+  next: T[]
+): { upsert: T[]; deleteIds: string[] } {
+  const prevMap = new Map<string, T>();
+  for (const item of prev) {
+    if (item && item.id) prevMap.set(item.id, item);
+  }
+  const nextMap = new Map<string, T>();
+  for (const item of next) {
+    if (item && item.id) nextMap.set(item.id, item);
+  }
+
+  const upsert: T[] = [];
+  for (const [id, item] of nextMap.entries()) {
+    const oldItem = prevMap.get(id);
+    if (!oldItem || JSON.stringify(oldItem) !== JSON.stringify(item)) {
+      upsert.push(item);
+    }
+  }
+
+  const deleteIds: string[] = [];
+  for (const id of prevMap.keys()) {
+    if (!nextMap.has(id)) {
+      deleteIds.push(id);
+    }
+  }
+
+  return { upsert, deleteIds };
+}
 
 const DashboardView = React.lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
 const ScheduleView = React.lazy(() => import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView })));
@@ -95,14 +126,20 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS);
   const [operationalDate, setOperationalDate] = useState<string>(() => getTodayDateString());
   const [activeTab, setActiveTab] = useState<'dashboard' | 'jadwal' | 'mesin' | 'tugas' | 'karyawan'>('dashboard');
-  const [showResetConfirmModal, setShowResetConfirmModal] = useState<boolean>(false);
-  const [resetConfirmText, setResetConfirmText] = useState<string>('');
   const [systemToast, setSystemToast] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
   const [copiedSql, setCopiedSql] = useState<boolean>(false);
+  const [isPinRequired, setIsPinRequired] = useState<boolean>(false);
+  const [pinInput, setPinInput] = useState<string>('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [isVerifyingPin, setIsVerifyingPin] = useState<boolean>(false);
+
+  const prevSchedulesRef = useRef<ShiftSchedule[]>([]);
+  const prevAssignmentsRef = useRef<MachineAssignment[]>([]);
+  const prevTasksRef = useRef<SpecialTask[]>([]);
 
   const showToast = (msg: string) => {
     setSystemToast(msg);
@@ -113,9 +150,9 @@ export default function App() {
     const seen = new Set<string>();
     const unique: UserAccount[] = [];
     for (const item of data) {
-      if (item && item.id && !isInvalidNurseAccount(item) && !seen.has(item.id)) {
+      if (item && item.id && item.role !== 'admin' && !isInvalidNurseAccount(item) && !seen.has(item.id)) {
         seen.add(item.id);
-        const cleaned = { ...item };
+        const cleaned = { ...item, password: '' };
         if (cleaned.role === 'dokter' || (cleaned.name && /^(dr\.|dr\s)/i.test(cleaned.name.trim()))) {
           cleaned.nickname = getDoctorNickname(cleaned);
         }
@@ -125,122 +162,88 @@ export default function App() {
     return unique;
   };
 
-  const loadBootstrapData = useCallback(async () => {
-    setIsLoadingData(true);
-    setSyncStatus('connecting');
-    setBootstrapError(null);
-    try {
-      const data = await supabaseApi.getBootstrap();
-      const uniqueEmps = cleanEmployeesList(data.employees || []);
-      setEmployees(uniqueEmps);
-      const adminUser = uniqueEmps.find((e) => e.role === 'admin' && e.status !== 'nonaktif');
-      if (adminUser) {
-        setCurrentUser({ ...adminUser, password: '' });
-      }
-      setSchedules(
-        (data.schedules || []).filter(
-          (s) =>
-            s &&
-            s.employeeId &&
-            !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) &&
-            !isRecapOrSummaryIdentifier(s.employeeId)
-        )
-      );
-      setMachines(data.machines || []);
-      setZones(data.zones || []);
-      setMachineAssignments(
-        (data.machineAssignments || []).filter(
-          (a) =>
-            a &&
-            (a.nurseId || a.isOff) &&
-            (!a.nurseId || !isInvalidNurseAccount({ id: a.nurseId, name: a.nurseId })) &&
-            (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId))
-        )
-      );
-      setSpecialTasks(
-        (data.specialTasks || []).filter(
-          (t) =>
-            t &&
-            t.assignedToId &&
-            !isInvalidNurseAccount({ id: t.assignedToId, name: t.assignedToId }) &&
-            !isRecapOrSummaryIdentifier(t.assignedToId)
-        )
-      );
-      if (data.settings) {
-        setSettings(data.settings);
-      }
-      setSyncStatus('connected');
-    } catch (err: any) {
-      console.warn('[Supabase] Bootstrap info:', err?.message || err);
-      setSyncStatus('error');
-      setBootstrapError(err?.message || 'Gagal memuat data dari Supabase.');
-    } finally {
-      setIsLoadingData(false);
-    }
-  }, []);
-
   const initializeWorkspace = useCallback(async () => {
     setIsLoadingData(true);
     setSyncStatus('connecting');
     setBootstrapError(null);
     try {
-      const data = await supabaseApi.getBootstrap();
-      const uniqueEmps = cleanEmployeesList(data.employees || []);
-      setEmployees(uniqueEmps);
-      const adminUser = uniqueEmps.find((e) => e.role === 'admin' && e.status !== 'nonaktif');
-      if (adminUser) {
-        setCurrentUser({ ...adminUser, password: '' });
+      const [bootstrapRes, healthRes] = await Promise.allSettled([
+        supabaseApi.getBootstrap(),
+        supabaseApi.getHealth(),
+      ]);
+
+      if (healthRes.status === 'fulfilled') {
+        setHealth(healthRes.value);
       }
-      setSchedules(
-        (data.schedules || []).filter(
-          (s) =>
-            s &&
-            s.employeeId &&
-            !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) &&
-            !isRecapOrSummaryIdentifier(s.employeeId)
-        )
+
+      if (bootstrapRes.status === 'rejected') {
+        throw bootstrapRes.reason;
+      }
+
+      const data = bootstrapRes.value;
+      const uniqueEmps = cleanEmployeesList(data.employees || []);
+      const filteredSchedules = (data.schedules || []).filter(
+        (s) =>
+          s &&
+          s.employeeId &&
+          !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) &&
+          !isRecapOrSummaryIdentifier(s.employeeId)
       );
+      const filteredAssignments = (data.machineAssignments || []).filter(
+        (a) =>
+          a &&
+          (a.nurseId || a.isOff) &&
+          (!a.nurseId || !isInvalidNurseAccount({ id: a.nurseId, name: a.nurseId })) &&
+          (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId))
+      );
+      const filteredTasks = (data.specialTasks || []).filter(
+        (t) =>
+          t &&
+          t.assignedToId &&
+          !isInvalidNurseAccount({ id: t.assignedToId, name: t.assignedToId }) &&
+          !isRecapOrSummaryIdentifier(t.assignedToId)
+      );
+
+      setEmployees(uniqueEmps);
+      setSchedules(filteredSchedules);
+      prevSchedulesRef.current = filteredSchedules;
       setMachines(data.machines || []);
       setZones(data.zones || []);
-      setMachineAssignments(
-        (data.machineAssignments || []).filter(
-          (a) =>
-            a &&
-            (a.nurseId || a.isOff) &&
-            (!a.nurseId || !isInvalidNurseAccount({ id: a.nurseId, name: a.nurseId })) &&
-            (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId))
-        )
-      );
-      setSpecialTasks(
-        (data.specialTasks || []).filter(
-          (t) =>
-            t &&
-            t.assignedToId &&
-            !isInvalidNurseAccount({ id: t.assignedToId, name: t.assignedToId }) &&
-            !isRecapOrSummaryIdentifier(t.assignedToId)
-        )
-      );
+      setMachineAssignments(filteredAssignments);
+      prevAssignmentsRef.current = filteredAssignments;
+      setSpecialTasks(filteredTasks);
+      prevTasksRef.current = filteredTasks;
       if (data.settings) {
         setSettings(data.settings);
       }
-      setHealth({
-        ok: true,
-        supabaseConfigured: true,
-        schemaReady: true,
-        projectId: 'mtiralodnbbptvtxhjoy',
-        supabaseUrl: '',
-        employeeCount: uniqueEmps.length,
-      });
+      if (healthRes.status !== 'fulfilled') {
+        setHealth({
+          ok: true,
+          supabaseConfigured: true,
+          schemaReady: true,
+          pinRequired: false,
+          projectId: '',
+          supabaseUrl: '',
+          employeeCount: uniqueEmps.length,
+        });
+      }
+      setIsPinRequired(false);
       setSyncStatus('connected');
     } catch (err: any) {
-      console.warn('[Supabase] Bootstrap info:', err?.message || err);
-      setSyncStatus('error');
-      setBootstrapError(err?.message || 'Gagal memuat data dari Supabase.');
-      try {
-        const h = await supabaseApi.getHealth();
-        setHealth(h);
-      } catch {
-        setHealth(null);
+      if (err instanceof ApiAuthError && err.pinRequired) {
+        setIsPinRequired(true);
+        setSyncStatus('connecting');
+        setBootstrapError(null);
+      } else {
+        console.warn('[Supabase] Bootstrap info:', err?.message || err);
+        setSyncStatus('error');
+        setBootstrapError(err?.message || 'Gagal memuat data dari Supabase.');
+        try {
+          const h = await supabaseApi.getHealth();
+          setHealth(h);
+        } catch {
+          setHealth(null);
+        }
       }
     } finally {
       setIsLoadingData(false);
@@ -251,28 +254,72 @@ export default function App() {
     initializeWorkspace();
   }, [initializeWorkspace]);
 
+  const handlePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = pinInput.trim();
+    if (!trimmed) {
+      setPinError('Masukkan PIN akses terlebih dahulu.');
+      return;
+    }
+    setIsVerifyingPin(true);
+    setPinError(null);
+    try {
+      await supabaseApi.verifyAccessPin(trimmed);
+      setPinInput('');
+      setIsPinRequired(false);
+      await initializeWorkspace();
+    } catch (err: any) {
+      setPinError(err?.message || 'PIN akses tidak sesuai.');
+    } finally {
+      setIsVerifyingPin(false);
+    }
+  };
+
+  const handleLockWorkspace = () => {
+    setApiAccessToken(null);
+    setPinInput('');
+    setPinError(null);
+    setIsPinRequired(true);
+  };
+
+  const handleSyncError = (e: any, fallbackMessage: string) => {
+    if (e instanceof ApiAuthError && e.pinRequired) {
+      setIsPinRequired(true);
+      setSyncStatus('connecting');
+      showToast('Sesi PIN diperlukan. Silakan masukkan PIN akses kembali.');
+      return;
+    }
+    setSyncStatus('error');
+    showToast(e?.message || fallbackMessage);
+  };
+
   const handleUpdateSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
     setSyncStatus('syncing');
     supabaseApi
       .saveSettings(newSettings)
-      .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menyimpan pengaturan ke Supabase.');
-      });
+      .then(() => {
+        setSyncStatus('connected');
+        showToast('Pengaturan unit berhasil disimpan.');
+      })
+      .catch((e) => handleSyncError(e, 'Gagal menyimpan pengaturan ke Supabase.'));
   };
 
   const handleUpdateSchedule = (newSchedules: ShiftSchedule[]) => {
+    const delta = computeRecordDelta(prevSchedulesRef.current, newSchedules);
     setSchedules(newSchedules);
+    prevSchedulesRef.current = newSchedules;
+
+    if (delta.upsert.length === 0 && delta.deleteIds.length === 0) {
+      setSyncStatus('connected');
+      return;
+    }
+
     setSyncStatus('syncing');
     supabaseApi
-      .saveSchedules(newSchedules)
+      .patchSchedules(delta)
       .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menyimpan jadwal ke Supabase.');
-      });
+      .catch((e) => handleSyncError(e, 'Gagal menyimpan jadwal ke Supabase.'));
   };
 
   const handleUpdateMachines = (newMachines: HDMachine[]) => {
@@ -281,10 +328,7 @@ export default function App() {
     supabaseApi
       .saveMachines(newMachines)
       .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menyimpan data mesin ke Supabase.');
-      });
+      .catch((e) => handleSyncError(e, 'Gagal menyimpan data mesin ke Supabase.'));
   };
 
   const handleUpdateZones = (newZones: MachineZoneConfig[]) => {
@@ -293,53 +337,51 @@ export default function App() {
     supabaseApi
       .saveZones(newZones)
       .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menyimpan data zona ke Supabase.');
-      });
+      .catch((e) => handleSyncError(e, 'Gagal menyimpan data zona ke Supabase.'));
   };
 
   const handleUpdateAssignments = (newAssignments: MachineAssignment[]) => {
+    const delta = computeRecordDelta(prevAssignmentsRef.current, newAssignments);
     setMachineAssignments(newAssignments);
+    prevAssignmentsRef.current = newAssignments;
+
+    if (delta.upsert.length === 0 && delta.deleteIds.length === 0) {
+      setSyncStatus('connected');
+      return;
+    }
+
     setSyncStatus('syncing');
     supabaseApi
-      .saveMachineAssignments(newAssignments)
+      .patchMachineAssignments(delta)
       .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menyimpan alokasi mesin ke Supabase.');
-      });
+      .catch((e) => handleSyncError(e, 'Gagal menyimpan alokasi mesin ke Supabase.'));
   };
 
   const handleUpdateTasks = (newTasks: SpecialTask[]) => {
+    const delta = computeRecordDelta(prevTasksRef.current, newTasks);
     setSpecialTasks(newTasks);
+    prevTasksRef.current = newTasks;
+
+    if (delta.upsert.length === 0 && delta.deleteIds.length === 0) {
+      setSyncStatus('connected');
+      return;
+    }
+
     setSyncStatus('syncing');
     supabaseApi
-      .saveSpecialTasks(newTasks)
+      .patchSpecialTasks(delta)
       .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menyimpan tugas khusus ke Supabase.');
-      });
+      .catch((e) => handleSyncError(e, 'Gagal menyimpan tugas khusus ke Supabase.'));
   };
 
   const handleUpdateEmployees = (newEmployees: UserAccount[]) => {
     const unique = cleanEmployeesList(newEmployees);
     setEmployees(unique);
-    if (currentUser) {
-      const updatedCurrent = unique.find((e) => e.id === currentUser.id);
-      if (updatedCurrent) {
-        setCurrentUser({ ...updatedCurrent, password: '' });
-      }
-    }
     setSyncStatus('syncing');
     supabaseApi
       .saveEmployees(unique)
       .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menyimpan data karyawan ke Supabase.');
-      });
+      .catch((e) => handleSyncError(e, 'Gagal menyimpan data karyawan ke Supabase.'));
   };
 
   const handleDeleteEmployee = (employeeId: string) => {
@@ -352,33 +394,77 @@ export default function App() {
 
     setEmployees(updatedEmployees);
     setSchedules(updatedSchedules);
+    prevSchedulesRef.current = updatedSchedules;
     setMachineAssignments(updatedAssignments);
+    prevAssignmentsRef.current = updatedAssignments;
     setSpecialTasks(updatedTasks);
+    prevTasksRef.current = updatedTasks;
 
     setSyncStatus('syncing');
     supabaseApi
       .deleteEmployee(employeeId)
       .then(() => setSyncStatus('connected'))
-      .catch((e) => {
-        setSyncStatus('error');
-        showToast(e?.message || 'Gagal menghapus karyawan di Supabase.');
-      });
+      .catch((e) => handleSyncError(e, 'Gagal menghapus karyawan di Supabase.'));
   };
 
-  const handleExecuteResetData = async () => {
-    if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
-    setSyncStatus('syncing');
-    try {
-      await supabaseApi.resetAllData();
-      await loadBootstrapData();
-      setShowResetConfirmModal(false);
-      setResetConfirmText('');
-      showToast('Seluruh data berhasil disinkronkan & direset di Supabase.');
-    } catch (err: any) {
-      setSyncStatus('error');
-      showToast(err?.message || 'Gagal mereset data di Supabase.');
-    }
-  };
+  if (isPinRequired) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 font-sans">
+        <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 text-white space-y-5">
+          <div className="flex flex-col items-center text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-teal-500/15 border border-teal-400/40 flex items-center justify-center text-teal-300">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-black tracking-wider text-white">DIALISYNC</h1>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {settings.hospitalName || 'RS Happy Land Medical Centre'}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handlePinSubmit} className="space-y-3.5">
+            <div>
+              <label htmlFor="workspace-pin-input" className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Masukkan PIN Akses Workspace
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="workspace-pin-input"
+                  type="password"
+                  autoComplete="current-password"
+                  value={pinInput}
+                  onChange={(e) => {
+                    setPinInput(e.target.value);
+                    if (pinError) setPinError(null);
+                  }}
+                  placeholder="PIN akses pribadi..."
+                  className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-hidden focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                  autoFocus
+                />
+              </div>
+              {pinError && (
+                <p className="mt-1.5 text-xs text-rose-400 font-medium">{pinError}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isVerifyingPin}
+              className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-bold tracking-wide transition shadow-md cursor-pointer"
+            >
+              {isVerifyingPin ? 'Memverifikasi PIN...' : 'Buka Workspace'}
+            </button>
+          </form>
+
+          <p className="text-[11px] text-center text-slate-500 leading-relaxed">
+            Akses dilindungi PIN server pribadi. Pastikan konfigurasi APP_ACCESS_PIN sesuai.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans">
@@ -394,6 +480,10 @@ export default function App() {
         machineAssignments={machineAssignments}
         specialTasks={specialTasks}
         operationalDate={operationalDate}
+        onDateChange={setOperationalDate}
+        onUpdateSettings={handleUpdateSettings}
+        pinProtected={Boolean(health?.pinRequired)}
+        onLockWorkspace={health?.pinRequired ? handleLockWorkspace : undefined}
         onRefreshData={initializeWorkspace}
       />
 
@@ -578,94 +668,16 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;`}
         </div>
       )}
 
-      {showResetConfirmModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <span>Reset Seluruh Data Supabase</span>
-              </h3>
-              <button
-                onClick={() => {
-                  setShowResetConfirmModal(false);
-                  setResetConfirmText('');
-                }}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="py-3 text-xs text-slate-600 space-y-2.5">
-              <p>
-                Apakah Anda yakin ingin mengembalikan seluruh data di Supabase ke dataset migrasi awal unit hemodialisa?
-              </p>
-              <p className="text-[11px] text-rose-600 font-semibold">
-                Perubahan jadwal, penugasan khusus, dan data karyawan terbaru akan ditimpa ulang dengan dataset awal.
-              </p>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Ketik <span className="font-mono font-bold text-rose-700">RESET</span> untuk mengonfirmasi:
-                </label>
-                <input
-                  type="text"
-                  value={resetConfirmText}
-                  onChange={(e) => setResetConfirmText(e.target.value)}
-                  placeholder="Ketik RESET..."
-                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-rose-500 font-mono"
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowResetConfirmModal(false);
-                  setResetConfirmText('');
-                }}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={resetConfirmText.trim().toUpperCase() !== 'RESET'}
-                onClick={handleExecuteResetData}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition shadow-xs"
-              >
-                Ya, Reset Sekarang
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <footer className="bg-white border-t border-slate-200 mt-auto pt-4 pb-22 lg:py-5 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1">
             <HeartPulse className="w-4 h-4 text-teal-600 shrink-0" />
-            <span>Unit Hemodialisa</span>
+            <span>{settings.roomName || 'Unit Hemodialisa'}</span>
             <span className="text-slate-300 hidden sm:inline">|</span>
             <span className="font-semibold text-slate-700">Aturan: Minggu Libur Rutin</span>
           </div>
 
           <div className="flex items-center space-x-3">
-            {currentUser.role === 'admin' && (
-              <>
-                <button
-                  onClick={() => {
-                    setResetConfirmText('');
-                    setShowResetConfirmModal(true);
-                  }}
-                  className="text-[11px] text-slate-400 hover:text-rose-600 flex items-center space-x-1 transition cursor-pointer"
-                  title="Reset data Supabase ke konfigurasi awal"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>Reset Data Awal</span>
-                </button>
-                <span className="text-slate-300">•</span>
-              </>
-            )}
             <span>Workspace Pribadi • Supabase Cloud</span>
           </div>
         </div>

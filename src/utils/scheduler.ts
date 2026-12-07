@@ -243,7 +243,7 @@ export function generateFairMonthlyScheduleAndMachines(
     role: e.role === "kepala_ruangan" ? "KARU" : e.role === "pj_shift" ? "KATIM" : "PELAKSANA",
     isActive: true,
     skillLevel: e.skillLevel || "Senior",
-    specialDuty: e.specialDuty || null,
+    specialDuty: null,
   }));
 
   // Convert to domain Machine[]
@@ -295,7 +295,7 @@ export function generateFairMonthlyScheduleAndMachines(
         employeeId: emp.id,
         date: asg.date,
         shift: st,
-        note: asg.notes || (asg.specialDuty ? `Tugas: ${asg.specialDuty}` : undefined),
+        note: undefined,
         isCustomOverride: false,
       });
     }

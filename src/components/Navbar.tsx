@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   UserAccount,
-  UserRole,
   ShiftSchedule,
   HDMachine,
   MachineAssignment,
@@ -12,11 +11,10 @@ import {
 import {
   Activity,
   LogOut,
-  Shield,
-  UserCheck,
-  Stethoscope,
+  Users,
   Calendar,
   Layers,
+  Lock,
 } from 'lucide-react';
 import { HeaderUtilityBar } from './HeaderUtilityBar';
 
@@ -33,6 +31,10 @@ interface NavbarProps {
   machineAssignments?: MachineAssignment[];
   specialTasks?: SpecialTask[];
   operationalDate?: string;
+  onDateChange?: (date: string) => void;
+  onUpdateSettings?: (settings: AppSettings) => void;
+  pinProtected?: boolean;
+  onLockWorkspace?: () => void;
   onRefreshData?: () => void;
 }
 
@@ -49,49 +51,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   machineAssignments = [],
   specialTasks = [],
   operationalDate,
+  onDateChange,
+  onUpdateSettings,
+  pinProtected = false,
+  onLockWorkspace,
   onRefreshData,
 }) => {
-  const getRoleBadge = (role: UserRole) => {
-    switch (role) {
-      case 'admin':
-        return {
-          label: 'Administrator',
-          bg: 'bg-purple-100 text-purple-800 border-purple-200',
-          icon: Shield,
-        };
-      case 'kepala_ruangan':
-      case 'karu':
-        return {
-          label: 'Kepala Ruangan HD',
-          bg: 'bg-amber-100 text-amber-800 border-amber-200',
-          icon: UserCheck,
-        };
-      case 'pj_shift':
-      case 'katim':
-        return {
-          label: 'KATIM HD',
-          bg: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-          icon: UserCheck,
-        };
-      case 'dokter':
-        return {
-          label: 'Dokter Hemodialisa',
-          bg: 'bg-blue-100 text-blue-800 border-blue-200',
-          icon: Stethoscope,
-        };
-      case 'perawat':
-      case 'nurse':
-      default:
-        return {
-          label: 'Perawat Mahir HD',
-          bg: 'bg-teal-100 text-teal-800 border-teal-200',
-          icon: Activity,
-        };
-    }
-  };
-
-  const badgeInfo = getRoleBadge(currentUser.role);
-
   return (
     <>
       <header className="bg-slate-900/98 text-white border-b border-slate-800 sticky top-0 z-40 shadow-md backdrop-blur-md">
@@ -117,7 +82,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </h1>
                 </div>
                 <span className="hidden sm:block text-[11px] text-slate-400 font-medium tracking-wide mt-0.5 truncate">
-                  RS Happy Land Medical Centre
+                  {settings?.hospitalName || 'RS Happy Land Medical Centre'}
                 </span>
               </div>
             </div>
@@ -181,8 +146,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
                   }`}
                 >
-                  <Shield className="w-4 h-4" />
-                  <span>Akun Karyawan</span>
+                  <Users className="w-4 h-4" />
+                  <span>Data Karyawan</span>
                 </button>
               )}
             </nav>
@@ -208,21 +173,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center space-x-2 px-2 sm:px-3 rounded-xl border border-slate-700/80 bg-slate-800/90 text-left h-8 sm:h-9.5 shrink-0 shadow-xs">
-                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-teal-500 text-slate-950 font-bold flex items-center justify-center text-[11px] sm:text-xs shrink-0 shadow-xs">
-                  {currentUser.name.substring(0, 2).toUpperCase()}
-                </div>
-                <div className="hidden sm:block">
-                  <div className="text-xs font-bold text-slate-100 leading-tight truncate max-w-[110px] md:max-w-[160px]">
-                    {currentUser.name}
-                  </div>
-                  <div className="flex items-center space-x-1 mt-0.5">
-                    <span className={`text-[9px] md:text-[10px] px-1.5 py-0.2 rounded font-semibold border ${badgeInfo.bg}`}>
-                      {badgeInfo.label}
-                    </span>
-                  </div>
-                </div>
-              </div>
+              {onLockWorkspace && (
+                <button
+                  type="button"
+                  onClick={onLockWorkspace}
+                  className="w-8 h-8 sm:w-9.5 sm:h-9.5 rounded-xl bg-slate-800/90 hover:bg-amber-950/60 border border-slate-700/80 hover:border-amber-600/60 text-slate-300 hover:text-amber-300 transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-xs active:scale-95"
+                  title="Kunci Workspace (PIN)"
+                >
+                  <Lock className="w-4 h-4" />
+                </button>
+              )}
 
               {onLogout && (
                 <button
@@ -249,6 +209,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             specialTasks={specialTasks}
             settings={settings}
             operationalDate={operationalDate}
+            onDateChange={onDateChange}
+            onUpdateSettings={onUpdateSettings}
+            pinProtected={pinProtected}
             syncStatus={syncStatus}
             onRefreshData={onRefreshData}
           />
@@ -324,8 +287,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Shield className="w-4 h-4 shrink-0" />
-            <span className="text-[10px] font-bold leading-tight">Staf</span>
+            <Users className="w-4 h-4 shrink-0" />
+            <span className="text-[10px] font-bold leading-tight">Karyawan</span>
           </button>
         )}
       </nav>

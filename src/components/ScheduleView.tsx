@@ -156,7 +156,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   const [activeScheduleTab, setActiveScheduleTab] = useState<'perawat' | 'dokter'>('perawat');
 
   // Filter state
-  const [roleFilter, setRoleFilter] = useState<'all' | 'mine' | 'kepala_ruangan' | 'pj_shift' | 'dokter' | 'perawat'>('all');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'kepala_ruangan' | 'pj_shift' | 'dokter' | 'perawat'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modals state
@@ -212,6 +212,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
   // Month prefix string: e.g. "2026-09"
   const monthPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
+
+  // Track employee IDs that already have saved schedules in the selected month so deactivated staff remain visible in archives
+  const scheduledEmployeeIdsInMonth = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of schedules) {
+      if (s && s.employeeId && s.date && s.date.startsWith(monthPrefix)) {
+        set.add(s.employeeId);
+      }
+    }
+    return set;
+  }, [schedules, monthPrefix]);
 
   // Listen for month selection changes from HeaderUtilityBar or other parts
   useEffect(() => {
@@ -359,13 +370,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         const hasPjTask = tasksOnDate.some(
           (t) => (!t.shift || t.shift === s.shift) && t.category === 'pj_shift'
         );
-        const isLeader = hasPjTask || (emp?.role === 'pj_shift' || (emp?.role as string) === 'katim' || (emp?.specialDuty?.toUpperCase().includes('PJ') ?? false));
+        const isLeader = hasPjTask || emp?.role === 'pj_shift' || (emp?.role as string) === 'katim';
         let resolvedDuty: string | null = null;
         if (tasksOnDate.length > 0) {
           const names = Array.from(new Set(tasksOnDate.map((t) => SPECIAL_TASK_DEFINITIONS[t.category]?.name || t.category))).filter(Boolean);
           resolvedDuty = names.join(', ');
-        } else if (emp?.specialDuty) {
-          resolvedDuty = emp.specialDuty;
         }
 
         return {
@@ -400,13 +409,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         const hasPjTask = tasksOnDate.some(
           (t) => (!t.shift || t.shift === s.shift) && t.category === 'pj_shift'
         );
-        const isLeader = hasPjTask || (emp?.role === 'pj_shift' || (emp?.role as string) === 'katim' || (emp?.specialDuty?.toUpperCase().includes('PJ') ?? false));
+        const isLeader = hasPjTask || emp?.role === 'pj_shift' || (emp?.role as string) === 'katim';
         let resolvedDuty: string | null = null;
         if (tasksOnDate.length > 0) {
           const names = Array.from(new Set(tasksOnDate.map((t) => SPECIAL_TASK_DEFINITIONS[t.category]?.name || t.category))).filter(Boolean);
           resolvedDuty = names.join(', ');
-        } else if (emp?.specialDuty) {
-          resolvedDuty = emp.specialDuty;
         }
 
         return {
@@ -705,6 +712,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     setSelectedYear(nextY);
     const newPrefix = `${nextY}-${String(nextM + 1).padStart(2, '0')}`;
     window.dispatchEvent(new CustomEvent('hd_month_changed', { detail: { monthPrefix: newPrefix } }));
+    if (onDateChange && (!activeDate || !activeDate.startsWith(newPrefix))) {
+      const todayStr = getTodayDateString();
+      onDateChange(todayStr.startsWith(newPrefix) ? todayStr : `${newPrefix}-01`);
+    }
   };
 
   const handleNextMonth = () => {
@@ -718,22 +729,25 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     setSelectedYear(nextY);
     const newPrefix = `${nextY}-${String(nextM + 1).padStart(2, '0')}`;
     window.dispatchEvent(new CustomEvent('hd_month_changed', { detail: { monthPrefix: newPrefix } }));
+    if (onDateChange && (!activeDate || !activeDate.startsWith(newPrefix))) {
+      const todayStr = getTodayDateString();
+      onDateChange(todayStr.startsWith(newPrefix) ? todayStr : `${newPrefix}-01`);
+    }
   };
 
-  // Filter employees (memoized)
+  // Filter employees (memoized) — retain inactive staff if they already have saved schedules in this month
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return employees.filter((emp) => {
-      if (emp.status !== 'aktif') return false;
+      if (emp.status !== 'aktif' && !scheduledEmployeeIdsInMonth.has(emp.id)) return false;
       if (isRecapOrSummaryIdentifier(emp.name) || isRecapOrSummaryIdentifier(emp.id) || isInvalidNurseAccount(emp)) return false;
       if (q && !emp.name.toLowerCase().includes(q)) return false;
-      if (roleFilter === 'mine') return emp.id === currentUser.id;
       if (roleFilter !== 'all') return emp.role === roleFilter;
       return true;
     });
-  }, [employees, searchQuery, roleFilter, currentUser.id]);
+  }, [employees, searchQuery, roleFilter, scheduledEmployeeIdsInMonth]);
 
-  // Handle Admin Generate Month (Algoritma Adil FairSchedulerEngine + Alokasi Mesin HD)
+  // Handle Admin Generate Month (Hanya membagi jadwal shift; tugas khusus diinput manual)
   const handleGenerateMonth = () => {
     const nurseEmployees = employees.filter(
       (e) => (e.role === 'perawat' || e.role === 'pj_shift' || e.role === 'kepala_ruangan') &&
@@ -749,7 +763,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       role: e.role === 'kepala_ruangan' ? 'KARU' : e.role === 'pj_shift' ? 'KATIM' : 'PELAKSANA',
       isActive: e.status === 'aktif' || !e.status,
       skillLevel: e.skillLevel || 'Senior',
-      specialDuty: e.specialDuty || null,
+      specialDuty: null,
     }));
 
     const domainMachines: Machine[] = (machines || []).map((m, idx) => ({
@@ -763,7 +777,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       notes: m.notes || '',
     }));
 
-    // Eksekusi generator jadwal adil dari engine referensi HDHLMC
+    // Eksekusi generator jadwal shift adil
     const assignments = FairSchedulerEngine.generateMonthlySchedule(
       selectedYear,
       selectedMonth + 1,
@@ -781,7 +795,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     });
 
     const generatedSchedules: ShiftSchedule[] = [];
-    const generatedMachineAssignments: MachineAssignment[] = [];
 
     // Pertahankan jadwal dokter yang sudah ada pada bulan ini
     const existingDoctorSchedulesThisMonth = schedules.filter((s) => {
@@ -791,8 +804,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     });
     generatedSchedules.push(...existingDoctorSchedulesThisMonth);
 
-    // Jika dokter belum memiliki jadwal pada bulan ini, bentuk jadwal sesuai Google Sheet (dr. Reza Pagi, dr. Paramitha Siang, Minggu Libur)
-    const doctorEmployees = employees.filter((e) => e.role === 'dokter');
+    // Jika dokter belum memiliki jadwal pada bulan ini, bentuk jadwal sesuai dokter aktif (Minggu Libur)
+    const doctorEmployees = getActiveDoctors(employees);
     if (doctorEmployees.length > 0 && existingDoctorSchedulesThisMonth.length === 0) {
       const daysInMonth = getDaysInMonth(selectedYear, selectedMonth);
       daysInMonth.forEach((day) => {
@@ -831,7 +844,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       });
     }
 
-    // Konversi hasil assignments FairSchedulerEngine ke ShiftSchedule dan MachineAssignment
+    // Konversi hasil pembagian shift menjadi ShiftSchedule murni (tanpa tugas khusus otomatis)
     assignments.forEach((a) => {
       const matchedEmp = nurseEmployees.find(
         (e, idx) =>
@@ -852,42 +865,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         employeeId: matchedEmp.id,
         date: a.date,
         shift: shiftLower,
-        note: a.notes || (a.specialDuty ? `Tugas: ${a.specialDuty}` : undefined),
+        note: undefined,
         isCustomOverride: false,
       });
-
-      // Alokasi mesin
-      if (a.assignedMachineIds && a.assignedMachineIds.length > 0 && shiftLower !== 'libur') {
-        const shiftSlot: 'pagi' | 'siang' = shiftLower === 'siang' ? 'siang' : 'pagi';
-        a.assignedMachineIds.forEach((mId) => {
-          const matchingMachine = (machines || []).find(
-            (m, idx) =>
-              (isNaN(Number(m.id)) ? idx + 1 : Number(m.id)) === Number(mId) ||
-              m.code.toUpperCase() === String(mId).toUpperCase()
-          );
-          const machineKey = matchingMachine ? matchingMachine.id : String(mId);
-
-          generatedMachineAssignments.push({
-            id: `${matchedEmp.id}_${a.date}_${shiftSlot}_${machineKey}`,
-            machineId: machineKey,
-            nurseId: matchedEmp.id,
-            date: a.date,
-            shift: shiftSlot,
-          });
-        });
-      }
     });
 
     // Gabungkan jadwal bulan lain
     const otherMonthSchedules = schedules.filter((s) => !s.date.startsWith(monthPrefix));
     onUpdateSchedule([...otherMonthSchedules, ...generatedSchedules]);
 
-    if (onUpdateMachineAssignments) {
-      const otherMonthMA = (machineAssignments || []).filter((ma) => !ma.date.startsWith(monthPrefix));
-      onUpdateMachineAssignments([...otherMonthMA, ...generatedMachineAssignments]);
-    }
-
     setShowGenerateModal(false);
+    showScheduleToast(
+      `Jadwal shift bulan ${monthNames[selectedMonth]} ${selectedYear} berhasil digenerate. Tugas khusus dapat diinput secara manual.`,
+      'success'
+    );
   };
 
   // Handle Reset Schedule (Feature: Reset Jadwal -> Mengubah seluruh jadwal perawat menjadi Libur)
@@ -1104,15 +1095,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     return getActiveDoctors(employees);
   }, [employees]);
 
+  const monthlyDoctorEmployees = useMemo(() => {
+    const active = getActiveDoctors(employees);
+    const activeIds = new Set(active.map((d) => d.id));
+    const inactiveWithSchedules = employees.filter((emp) => {
+      if (!emp || !emp.id || activeIds.has(emp.id)) return false;
+      const isDocRole = emp.role === 'dokter';
+      const isDrName = Boolean(emp.name && /^(dr\.|dr\s|dr\b)/i.test(emp.name.trim()));
+      return (isDocRole || isDrName) && scheduledEmployeeIdsInMonth.has(emp.id);
+    });
+    return [...active, ...inactiveWithSchedules];
+  }, [employees, scheduledEmployeeIdsInMonth]);
+
   // Pre-index doctor duties by date using unified getDoctorsForDateAndShift
   const doctorDutyByDate = useMemo(() => {
     const map = new Map<string, { pagi?: UserAccount; siang?: UserAccount }>();
     for (const day of days) {
-      const duty = getDoctorsForDateAndShift(day.dateStr, allDoctorEmployees, schedules);
+      const duty = getDoctorsForDateAndShift(day.dateStr, monthlyDoctorEmployees, schedules);
       map.set(day.dateStr, { pagi: duty.doctorPagi, siang: duty.doctorSiang });
     }
     return map;
-  }, [days, allDoctorEmployees, schedules]);
+  }, [days, monthlyDoctorEmployees, schedules]);
 
   // Pre-calculate effective shifts for the month in a single unified pass
   const effectiveMonthShifts = useMemo(() => {
@@ -1194,8 +1197,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       roleFilter === 'all' ||
       roleFilter === 'perawat' ||
       roleFilter === 'pj_shift' ||
-      roleFilter === 'kepala_ruangan' ||
-      (roleFilter === 'mine' && currentUser.role !== 'dokter')
+      roleFilter === 'kepala_ruangan'
     );
 
   const showDoctorSection = activeScheduleTab === 'dokter';
@@ -1512,7 +1514,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       }
     };
 
-    // 1. Cek Tugas Khusus dari tugas harian (staffTasksToday)
+    // 1. Cek Tugas Khusus dari tugas harian yang diinput manual (staffTasksToday)
+    // Tugas khusus TIDAK di-generate otomatis dari profil karyawan
     staffTasksToday.forEach((t) => {
       const titleLower = (t.title || '').toLowerCase();
       if (t.category === 'cito' || titleLower.includes('cito') || titleLower.includes('isolasi')) {
@@ -1529,44 +1532,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         addDuty('other', t.title || 'Tugas Khusus', 'TK', 'bg-teal-600', 'border-teal-700', 'text-white');
       }
     });
-
-    // 2. Cek Tugas Khusus Pokok (emp.specialDuty) yang ditetapkan di Manajemen Karyawan / Google Sheet
-    // HANYA JIKA TIDAK ADA TUGAS HARIAN KHUSUS YANG SUDAH DITETAPKAN PADA HARI INI
-    if (staffTasksToday.length === 0) {
-      const normDuty = (emp.specialDuty || '').trim().toUpperCase();
-      if (normDuty && !normDuty.includes('KARU') && !normDuty.includes('PELAKSANA')) {
-        if (normDuty.includes('CITO') || normDuty.includes('ISOLASI')) {
-          addDuty('cito', SPECIAL_TASK_DEFINITIONS.cito.name, SPECIAL_TASK_DEFINITIONS.cito.shortCode, SPECIAL_TASK_DEFINITIONS.cito.badgeBg, SPECIAL_TASK_DEFINITIONS.cito.badgeBorder, SPECIAL_TASK_DEFINITIONS.cito.textColor);
-        }
-        if (normDuty.includes('PJ SHIFT') || normDuty.includes('PJ SHIF') || normDuty.includes('PJ SIF') || normDuty.includes('KATIM')) {
-          addDuty('pj_shift', SPECIAL_TASK_DEFINITIONS.pj_shift.name, SPECIAL_TASK_DEFINITIONS.pj_shift.shortCode, SPECIAL_TASK_DEFINITIONS.pj_shift.badgeBg, SPECIAL_TASK_DEFINITIONS.pj_shift.badgeBorder, SPECIAL_TASK_DEFINITIONS.pj_shift.textColor);
-        }
-        if (normDuty.includes('BHP')) {
-          addDuty('bhp', SPECIAL_TASK_DEFINITIONS.bhp.name, SPECIAL_TASK_DEFINITIONS.bhp.shortCode, SPECIAL_TASK_DEFINITIONS.bhp.badgeBg, SPECIAL_TASK_DEFINITIONS.bhp.badgeBorder, SPECIAL_TASK_DEFINITIONS.bhp.textColor);
-        }
-        if (normDuty.includes('FARMASI') || normDuty.includes('LOGISTIK') || normDuty.includes('OBAT')) {
-          addDuty('farmasi_logistik', SPECIAL_TASK_DEFINITIONS.farmasi_logistik.name, SPECIAL_TASK_DEFINITIONS.farmasi_logistik.shortCode, SPECIAL_TASK_DEFINITIONS.farmasi_logistik.badgeBg, SPECIAL_TASK_DEFINITIONS.farmasi_logistik.badgeBorder, SPECIAL_TASK_DEFINITIONS.farmasi_logistik.textColor);
-        }
-        if (normDuty.includes('NATRIUM') || normDuty.includes('RO')) {
-          addDuty('natrium_ro', SPECIAL_TASK_DEFINITIONS.natrium_ro.name, SPECIAL_TASK_DEFINITIONS.natrium_ro.shortCode, SPECIAL_TASK_DEFINITIONS.natrium_ro.badgeBg, SPECIAL_TASK_DEFINITIONS.natrium_ro.badgeBorder, SPECIAL_TASK_DEFINITIONS.natrium_ro.textColor);
-        }
-        const matchedKnown =
-          normDuty.includes('CITO') ||
-          normDuty.includes('ISOLASI') ||
-          normDuty.includes('PJ SHIF') ||
-          normDuty.includes('PJ SIF') ||
-          normDuty.includes('KATIM') ||
-          normDuty.includes('BHP') ||
-          normDuty.includes('FARMASI') ||
-          normDuty.includes('LOGISTIK') ||
-          normDuty.includes('OBAT') ||
-          normDuty.includes('NATRIUM') ||
-          normDuty.includes('RO');
-        if (!matchedKnown && normDuty.length > 0) {
-          addDuty('other', emp.specialDuty || 'Tugas Khusus', 'TK', 'bg-teal-600', 'border-teal-700', 'text-white');
-        }
-      }
-    }
 
     // Urutan prioritas pewarnaan tombol shift utama:
     // 1. CITO (Emergensi isolasi)
@@ -1894,6 +1859,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                   </td>
                   <td className="p-1 border border-slate-300 font-bold text-slate-900 truncate">
                     <span>{emp.name}</span>
+                    {emp.status === 'nonaktif' && <span className="ml-1 text-[9px] font-semibold text-slate-500">(Nonaktif)</span>}
                   </td>
                   {days.map((day) => {
                     const key = `${emp.id}_${day.dateStr}`;
@@ -2070,7 +2036,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
   // Dedicated Print Doctor Summary Table
   const renderPrintDoctorSummary = () => {
-    const docMonthlyStats = allDoctorEmployees.map((doc) => {
+    const docMonthlyStats = monthlyDoctorEmployees.map((doc) => {
       let pagiCount = 0;
       let siangCount = 0;
       days.forEach((d) => {
@@ -2206,16 +2172,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
               }`}
             >
               Semua Staf
-            </button>
-            <button
-              onClick={() => setRoleFilter('mine')}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
-                roleFilter === 'mine'
-                  ? 'bg-teal-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              Jadwal Saya
             </button>
             <button
               onClick={() => setRoleFilter('kepala_ruangan')}
@@ -2398,7 +2354,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                           </div>
                           <div className="truncate max-w-[120px] sm:max-w-[170px] min-h-[38px] flex flex-col justify-center">
                             <div className="font-bold text-slate-800 text-xs truncate flex items-center gap-1">
-                              <span>{emp.name}</span>
+                              <span className={emp.status === 'nonaktif' ? 'text-slate-500' : ''}>{emp.name}</span>
+                              {emp.status === 'nonaktif' && (
+                                <span className="text-[9px] px-1.5 py-0.5 bg-slate-200 text-slate-600 rounded font-semibold shrink-0">
+                                  Nonaktif
+                                </span>
+                              )}
                               {isCurrent && (
                                 <span className="text-[9px] px-1 bg-teal-100 text-teal-800 rounded font-semibold">
                                   Anda
@@ -2694,8 +2655,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   };
 
   const renderDoctorScheduleManager = () => {
-    // 1. Doctor stats for this month
-    const docMonthlyStats = allDoctorEmployees.map((doc) => {
+    // 1. Doctor stats for this month (include inactive doctors with historical schedules)
+    const docMonthlyStats = monthlyDoctorEmployees.map((doc) => {
       let pagiCount = 0;
       let siangCount = 0;
       days.forEach((d) => {
@@ -3794,7 +3755,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             type="button"
             onClick={() => {
               setActiveScheduleTab('dokter');
-              if (roleFilter !== 'all' && roleFilter !== 'mine' && roleFilter !== 'dokter') {
+              if (roleFilter !== 'all' && roleFilter !== 'dokter') {
                 setRoleFilter('dokter');
               }
             }}
@@ -4180,6 +4141,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                     <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <span>
                       <strong>Anti-Kelelahan &amp; Pola Blok Teratur:</strong> Dilarang keras pola selang-seling 1-harian (<em>P S P S P S L</em> &amp; <em>S P S P S P L</em>) serta pola monoton tanpa variasi (<em>P P P P P P L</em> &amp; <em>S S S S S S L</em>).
+                    </span>
+                  </div>
+                  <div className="flex items-start space-x-2">
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Hanya Membagi Jadwal Shift:</strong> Generate jadwal hanya menyusun shift Pagi, Siang, dan Libur. Tugas khusus diinputkan secara manual melalui menu <em>Tugas Khusus</em> atau klik kanan sel jadwal.
                     </span>
                   </div>
                   <div className="flex items-start space-x-2">

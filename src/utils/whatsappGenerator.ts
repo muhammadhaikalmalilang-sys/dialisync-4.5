@@ -328,22 +328,6 @@ export function generateWhatsAppMessage(options: WhatsAppSummaryOptions): string
       })
       .filter(Boolean);
 
-    // 2. Check nurse specialDuty string field
-    if (assignedNames.length === 0) {
-      shiftNurses.forEach((n) => {
-        const duty = (n.specialDuty || '').toUpperCase();
-        if (
-          (category === 'pj_shift' && duty.includes('PJ SHIFT')) ||
-          (category === 'bhp' && duty.includes('BHP')) ||
-          (category === 'farmasi_logistik' && (duty.includes('FARMASI') || duty.includes('LOGISTIK'))) ||
-          (category === 'natrium_ro' && (duty.includes('NATRIUM') || duty.includes('RO'))) ||
-          (category === 'cito' && duty.includes('CITO'))
-        ) {
-          assignedNames.push(n.name.toUpperCase());
-        }
-      });
-    }
-
     const uniqueNames = Array.from(new Set(assignedNames));
     return uniqueNames.length > 0 ? ` ${uniqueNames.join(' + ')}` : '';
   };
@@ -824,8 +808,7 @@ export function generateOffEmployeeWhatsAppMessage(options: OffEmployeeWhatsAppO
 
   const isCitoDuty = Boolean(
     hasCito ||
-    (specialTaskName && specialTaskName.toLowerCase().includes('cito')) ||
-    (employee.specialDuty && employee.specialDuty.toLowerCase().includes('cito'))
+    (specialTaskName && specialTaskName.toLowerCase().includes('cito'))
   );
 
   if (isCitoDuty) {
@@ -1017,8 +1000,7 @@ export function generatePersonalEmployeeWhatsApp(params: PersonalEmployeeWhatsAp
 
   const hasCito = empSpecialTasks.some(
     (t) => t.category === 'cito' || (t.title && t.title.toLowerCase().includes('cito'))
-  ) || Boolean(specialTaskOverride && specialTaskOverride.toLowerCase().includes('cito')) ||
-  Boolean(employee.specialDuty && employee.specialDuty.toLowerCase().includes('cito'));
+  ) || Boolean(specialTaskOverride && specialTaskOverride.toLowerCase().includes('cito'));
 
   if (isOffDay) {
     // FORMAT 3: Karyawan Saat Libur

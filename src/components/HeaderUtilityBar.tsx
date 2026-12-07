@@ -9,6 +9,7 @@ import {
   Stethoscope,
   Download,
   RefreshCw,
+  Settings,
 } from 'lucide-react';
 import {
   ShiftSchedule,
@@ -22,6 +23,7 @@ import {
 import { exportMonthToExcel } from '../utils/excelExport';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
 import { NurseReminderModal } from './NurseReminderModal';
+import { UnitSettingsModal } from './UnitSettingsModal';
 
 interface HeaderUtilityBarProps {
   schedules: ShiftSchedule[];
@@ -31,6 +33,9 @@ interface HeaderUtilityBarProps {
   specialTasks?: SpecialTask[];
   settings: AppSettings;
   operationalDate?: string;
+  onDateChange?: (date: string) => void;
+  onUpdateSettings?: (settings: AppSettings) => void;
+  pinProtected?: boolean;
   syncStatus?: SyncStatus;
   onRefreshData?: () => void;
 }
@@ -43,6 +48,9 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
   specialTasks = [],
   settings,
   operationalDate,
+  onDateChange,
+  onUpdateSettings,
+  pinProtected = false,
   syncStatus = 'connected',
   onRefreshData,
 }) => {
@@ -54,10 +62,20 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
   const [showWhatsAppMenu, setShowWhatsAppMenu] = useState<boolean>(false);
   const [showHeadNurseModal, setShowHeadNurseModal] = useState<boolean>(false);
   const [showNurseReminderModal, setShowNurseReminderModal] = useState<boolean>(false);
+  const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [selectedWhatsAppDate, setSelectedWhatsAppDate] = useState<string>(
     operationalDate ||
       `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
   );
+
+  // Sync header month & WhatsApp modal date whenever operationalDate changes from any view
+  useEffect(() => {
+    if (operationalDate && operationalDate.length >= 7) {
+      const monthFromOp = operationalDate.substring(0, 7);
+      setSelectedMonth((prev) => (prev === monthFromOp ? prev : monthFromOp));
+      setSelectedWhatsAppDate((prev) => (prev === operationalDate ? prev : operationalDate));
+    }
+  }, [operationalDate]);
 
   useEffect(() => {
     const handleMonthEvt = (e: Event) => {
@@ -71,8 +89,15 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
   }, [selectedMonth]);
 
   const changeSelectedMonth = (newMonth: string) => {
+    if (!newMonth || !/^\d{4}-\d{2}$/.test(newMonth)) return;
     setSelectedMonth(newMonth);
     window.dispatchEvent(new CustomEvent('hd_month_changed', { detail: { monthPrefix: newMonth } }));
+    if (onDateChange && (!operationalDate || !operationalDate.startsWith(newMonth))) {
+      const now = new Date();
+      const todayMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const todayDate = `${todayMonth}-${String(now.getDate()).padStart(2, '0')}`;
+      onDateChange(newMonth === todayMonth ? todayDate : `${newMonth}-01`);
+    }
   };
 
   const handlePrevMonth = () => {
@@ -89,7 +114,13 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
 
   const handleCurrentMonth = () => {
     const now = new Date();
-    changeSelectedMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    const todayMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const todayDate = `${todayMonth}-${String(now.getDate()).padStart(2, '0')}`;
+    setSelectedMonth(todayMonth);
+    window.dispatchEvent(new CustomEvent('hd_month_changed', { detail: { monthPrefix: todayMonth } }));
+    if (onDateChange) {
+      onDateChange(todayDate);
+    }
   };
 
   const displayMonthName = useMemo(() => {
@@ -210,6 +241,18 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'connecting' ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Muat Ulang</span>
+            </button>
+          )}
+
+          {onUpdateSettings && (
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              className="h-9 min-w-[36px] px-2 sm:px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer"
+              title="Pengaturan Unit & Keamanan"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Pengaturan</span>
             </button>
           )}
 
@@ -341,6 +384,16 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
           machines={machines}
           machineAssignments={machineAssignments}
           specialTasks={specialTasks}
+        />
+      )}
+
+      {onUpdateSettings && (
+        <UnitSettingsModal
+          isOpen={showSettingsModal}
+          onClose={() => setShowSettingsModal(false)}
+          settings={settings}
+          onSaveSettings={onUpdateSettings}
+          pinProtected={pinProtected}
         />
       )}
     </div>

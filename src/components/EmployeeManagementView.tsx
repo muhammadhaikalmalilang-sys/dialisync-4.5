@@ -18,7 +18,6 @@ import { isInvalidNurseAccount, isRecapOrSummaryIdentifier } from '../utils/bedV
 import { 
   Users, 
   UserPlus, 
-  Shield, 
   Stethoscope, 
   Activity, 
   Edit3, 
@@ -73,12 +72,11 @@ export function normalizeEmployeeRole(role?: string, specialization?: string): U
 }
 
 export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
-  currentUser,
   employees,
   onUpdateEmployees,
   onDeleteEmployee,
 }) => {
-  const [activeTableTab, setActiveTableTab] = useState<'all' | 'admin' | 'dokter' | 'perawat'>('all');
+  const [activeTableTab, setActiveTableTab] = useState<'all' | 'dokter' | 'perawat'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modals
@@ -149,6 +147,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
   // Separate employee categories with search filtering
   const searchFilter = (emp: UserAccount) => {
     if (
+      emp.role === 'admin' ||
       isRecapOrSummaryIdentifier(emp.name) ||
       isRecapOrSummaryIdentifier(emp.id) ||
       isInvalidNurseAccount(emp)
@@ -159,7 +158,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
     const q = searchQuery.toLowerCase();
     return (
       emp.name.toLowerCase().includes(q) ||
-      emp.username.toLowerCase().includes(q) ||
       emp.nip.includes(q) ||
       (emp.nickname && emp.nickname.toLowerCase().includes(q)) ||
       (emp.specialization && emp.specialization.toLowerCase().includes(q))
@@ -167,15 +165,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
   };
 
   // Deduplicated role arrays to guarantee unique React keys
-  const adminEmployees = React.useMemo(() => {
-    const seen = new Set<string>();
-    return employees.filter((e) => {
-      if (e.role !== 'admin' || !searchFilter(e) || seen.has(e.id)) return false;
-      seen.add(e.id);
-      return true;
-    });
-  }, [employees, searchQuery]);
-
   const doctorEmployees = React.useMemo(() => {
     const seen = new Set<string>();
     return employees.filter((e) => {
@@ -202,33 +191,40 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
     return sortNursesByShiftScheduleOrder(filtered);
   }, [employees, searchQuery]);
 
-  const totalAdmins = employees.filter((e) => e.role === 'admin').length;
-  const totalDoctors = employees.filter((e) => e.role === 'dokter').length;
-  const totalNurses = employees.filter(
-    (e) => (e.role === 'kepala_ruangan' || e.role === 'pj_shift' || e.role === 'perawat') && !isInvalidNurseAccount(e)
+  const clinicalEmployees = employees.filter(
+    (e) => e.role !== 'admin' && !isInvalidNurseAccount(e) && !isRecapOrSummaryIdentifier(e.name)
+  );
+  const totalDoctors = clinicalEmployees.filter((e) => e.role === 'dokter').length;
+  const totalNurses = clinicalEmployees.filter(
+    (e) => e.role === 'kepala_ruangan' || e.role === 'pj_shift' || e.role === 'perawat'
   ).length;
+
+  const generateInternalIdentifier = (name: string, existingList: UserAccount[], excludeId?: string) => {
+    const base =
+      name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '') || `karyawan_${Date.now().toString(36)}`;
+    let candidate = base;
+    let suffix = 1;
+    while (existingList.some((e) => e.id !== excludeId && (e.username || '').toLowerCase() === candidate)) {
+      candidate = `${base}_${suffix++}`;
+    }
+    return candidate;
+  };
 
   // Handle Save (Add / Edit)
   const handleSaveEmployee = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
-    if (!form.name || !form.username || !form.role) {
-      setFormError('Nama lengkap, username, dan peran wajib diisi.');
+    if (!form.name || !form.role) {
+      setFormError('Nama lengkap dan peran/jabatan wajib diisi.');
       return;
     }
 
-    const usernameClean = form.username.trim().toLowerCase();
-
     if (editingEmployee) {
-      // Check duplicate username with others
-      const dup = employees.find(
-        (e) => e.username.toLowerCase() === usernameClean && e.id !== editingEmployee.id
-      );
-      if (dup) {
-        setFormError('Username tersebut sudah digunakan oleh staf lain.');
-        return;
-      }
 
       const cleanNickname = form.nickname?.trim();
       const isDoctorRole = form.role === 'dokter' || /^(dr\.|dr\s)/i.test(form.name.trim());
@@ -269,18 +265,21 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         }
       }
 
+      const internalCode = editingEmployee.username?.trim().toLowerCase() || generateInternalIdentifier(form.name, employees, editingEmployee.id);
+      const nextStatus = (form.status as 'aktif' | 'nonaktif') || 'aktif';
       const updatedEmp: UserAccount = {
         id: editingEmployee.id,
         name: form.name.trim(),
         ...(effectiveNickname ? { nickname: effectiveNickname } : {}),
         gender: (form.gender as 'L' | 'P') || getEmployeeGender({ name: form.name, nip: form.nip || '', id: editingEmployee.id } as any),
-        username: usernameClean,
-        password: form.password && form.password.trim() ? form.password.trim() : '',
+        username: internalCode,
+        password: '',
         role: targetRole,
         nip: (form.nip || '').trim(),
         phone: (form.phone || '').trim(),
-        email: (form.email || '').trim() || `${usernameClean}@hospital.id`,
-        status: (form.status as 'aktif' | 'nonaktif') || 'aktif',
+        email: (form.email || '').trim(),
+        status: nextStatus,
+        isActive: nextStatus === 'aktif',
         specialization: effectiveSpec,
         specialDuty: form.specialDuty !== undefined ? form.specialDuty : editingEmployee.specialDuty,
         skillLevel: form.skillLevel || editingEmployee.skillLevel || 'Senior',
@@ -296,34 +295,30 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
 
       setEditingEmployee(null);
       setShowAddModal(false);
-      const roleName = targetRole === 'kepala_ruangan' ? 'Kepala Ruang' : targetRole === 'pj_shift' ? 'KATIM' : targetRole === 'dokter' ? 'Dokter' : targetRole === 'admin' ? 'Admin' : 'Perawat Pelaksana';
-      showToast(`Data akun ${updatedEmp.name} berhasil disimpan. Jabatan aktif: ${roleName}.`);
+      const roleName = targetRole === 'kepala_ruangan' ? 'Kepala Ruang' : targetRole === 'pj_shift' ? 'KATIM' : targetRole === 'dokter' ? 'Dokter' : 'Perawat Pelaksana';
+      showToast(`Data karyawan ${updatedEmp.name} berhasil disimpan. Jabatan aktif: ${roleName}.`);
     } else {
-      // Add new
-      const dup = employees.find((e) => e.username.toLowerCase() === usernameClean);
-      if (dup) {
-        setFormError('Username tersebut sudah terdaftar.');
-        return;
-      }
-
+      const internalCode = generateInternalIdentifier(form.name, employees);
       const cleanNickname = form.nickname?.trim();
       const isDoctorRole = form.role === 'dokter' || /^(dr\.|dr\s)/i.test(form.name.trim());
       const effectiveNickname = isDoctorRole
         ? getDoctorNickname({ name: form.name.trim(), nickname: cleanNickname, role: 'dokter' })
         : cleanNickname;
+      const nextStatus = (form.status as 'aktif' | 'nonaktif') || 'aktif';
 
       const newEmp: UserAccount = {
         id: `emp-${Date.now()}`,
         name: form.name.trim(),
         ...(effectiveNickname ? { nickname: effectiveNickname } : {}),
         gender: (form.gender as 'L' | 'P') || getEmployeeGender({ name: form.name, nip: form.nip || '', id: '' } as any),
-        username: usernameClean,
+        username: internalCode,
         password: '',
         role: form.role as UserRole,
         nip: (form.nip || '').trim() || `NIP-${Date.now().toString().substring(7)}`,
         phone: (form.phone || '').trim(),
-        email: (form.email || '').trim() || `${usernameClean}@hospital.id`,
-        status: (form.status as 'aktif' | 'nonaktif') || 'aktif',
+        email: (form.email || '').trim(),
+        status: nextStatus,
+        isActive: nextStatus === 'aktif',
         specialization: (form.specialization || '').trim(),
         specialDuty: form.specialDuty,
         skillLevel: form.skillLevel || 'Senior',
@@ -332,7 +327,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
 
       onUpdateEmployees([...employees, newEmp]);
       setShowAddModal(false);
-      showToast(`Akun ${newEmp.name} berhasil ditambahkan.`);
+      showToast(`Karyawan ${newEmp.name} berhasil ditambahkan.`);
     }
 
     setForm({
@@ -351,24 +346,16 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
 
   // Handle Toggle Active/Inactive
   const handleToggleStatus = (emp: UserAccount) => {
-    if (emp.id === currentUser.id) {
-      showToast('Anda tidak dapat menonaktifkan akun administrator sendiri.', 'error');
-      return;
-    }
     const nextStatus = emp.status === 'aktif' ? 'nonaktif' : 'aktif';
     const updated = employees.map((e) =>
-      e.id === emp.id ? { ...e, status: nextStatus as 'aktif' | 'nonaktif' } : e
+      e.id === emp.id ? { ...e, status: nextStatus as 'aktif' | 'nonaktif', isActive: nextStatus === 'aktif' } : e
     );
     onUpdateEmployees(updated);
-    showToast(`Status akun ${emp.name} diubah menjadi ${nextStatus.toUpperCase()}.`);
+    showToast(`Status karyawan ${emp.name} diubah menjadi ${nextStatus.toUpperCase()}.`);
   };
 
   // Handle Request Delete (opens confirmation modal)
   const handleDeleteEmployee = (emp: UserAccount) => {
-    if (emp.id === currentUser.id) {
-      showToast('Tidak dapat menghapus akun administrator yang sedang login.', 'error');
-      return;
-    }
     setDeleteTargetEmp(emp);
   };
 
@@ -384,26 +371,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
       onUpdateEmployees(updated);
     }
     setDeleteTargetEmp(null);
-    showToast(`Akun ${targetName} berhasil dihapus dari sistem.`);
-  };
-
-  const getRoleBadge = (role: UserRole) => {
-    switch (role) {
-      case 'admin':
-        return { label: 'Administrator', bg: 'bg-purple-100 text-purple-800 border-purple-200' };
-      case 'kepala_ruangan':
-      case 'karu':
-        return { label: 'Kepala Ruang', bg: 'bg-amber-100 text-amber-800 border-amber-200' };
-      case 'pj_shift':
-      case 'katim':
-        return { label: 'KATIM', bg: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
-      case 'dokter':
-        return { label: 'Dokter HD', bg: 'bg-blue-100 text-blue-800 border-blue-200' };
-      case 'perawat':
-      case 'nurse':
-      default:
-        return { label: 'Perawat Pelaksana', bg: 'bg-teal-100 text-teal-800 border-teal-200' };
-    }
+    showToast(`Data karyawan ${targetName} berhasil dihapus.`);
   };
 
   return (
@@ -413,14 +381,11 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         <div>
           <div className="flex items-center space-x-2 flex-wrap gap-y-1">
             <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-              Manajemen Staf &amp; Akun
+              Data Karyawan Unit HD
             </h2>
-            <span className="hidden sm:inline-block text-[11px] sm:text-xs px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 font-semibold border border-purple-200">
-              Hak Administrator
-            </span>
           </div>
           <p className="hidden sm:block text-xs text-slate-500 mt-1 leading-relaxed">
-            Kelola data staf medis hemodialisa, atur username, password, NIP, peran/jabatan, serta status aktivasi login akun
+            Kelola daftar dokter dan perawat hemodialisa — tambah karyawan baru, perbarui jabatan, nonaktifkan sementara, atau hapus data karyawan.
           </p>
         </div>
 
@@ -454,14 +419,14 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
         <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">Total Karyawan</div>
-          <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1">{employees.length}</div>
-          <div className="text-[10px] text-teal-600 mt-0.5">Semua Tim HD</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1">{clinicalEmployees.length}</div>
+          <div className="text-[10px] text-teal-600 mt-0.5">Semua Staf Klinis</div>
         </div>
 
         <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">Kepala Ruangan</div>
           <div className="text-xl sm:text-2xl font-black text-amber-700 mt-1">
-            {employees.filter((e) => e.role === 'kepala_ruangan').length}
+            {clinicalEmployees.filter((e) => e.role === 'kepala_ruangan').length}
           </div>
           <div className="text-[10px] text-amber-600 mt-0.5">Shift Pagi Tetap</div>
         </div>
@@ -469,7 +434,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">KATIM (Ketua Tim)</div>
           <div className="text-xl sm:text-2xl font-black text-emerald-700 mt-1">
-            {employees.filter((e) => e.role === 'pj_shift' || (e.role as string) === 'katim').length}
+            {clinicalEmployees.filter((e) => e.role === 'pj_shift' || (e.role as string) === 'katim').length}
           </div>
           <div className="text-[10px] text-emerald-600 mt-0.5">Ketua Tim HD</div>
         </div>
@@ -477,7 +442,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">Dokter HD</div>
           <div className="text-xl sm:text-2xl font-black text-blue-700 mt-1">
-            {employees.filter((e) => e.role === 'dokter').length}
+            {totalDoctors}
           </div>
           <div className="text-[10px] text-blue-600 mt-0.5">PJ Klinis HD</div>
         </div>
@@ -485,7 +450,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs col-span-2 sm:col-span-1">
           <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">Perawat Pelaksana</div>
           <div className="text-xl sm:text-2xl font-black text-teal-700 mt-1">
-            {employees.filter((e) => e.role === 'perawat').length}
+            {clinicalEmployees.filter((e) => e.role === 'perawat').length}
           </div>
           <div className="text-[10px] text-teal-600 mt-0.5">Pelaksana Sesi 1 &amp; 2</div>
         </div>
@@ -494,7 +459,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
       {/* Filter and Search Bar */}
       <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
-          <span className="text-xs font-bold text-slate-700 mr-1 hidden sm:inline-block shrink-0">Tampilan Tabel:</span>
+          <span className="text-xs font-bold text-slate-700 mr-1 hidden sm:inline-block shrink-0">Tampilan Data:</span>
           <button
             onClick={() => setActiveTableTab('all')}
             className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition min-h-[34px] cursor-pointer flex items-center gap-1.5 shrink-0 ${
@@ -504,20 +469,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
             }`}
           >
             <span className="sm:hidden">Semua</span>
-            <span className="hidden sm:inline">Semua (3 Tabel Terpisah)</span>
-            <span className="px-1.5 py-0.2 bg-white/20 rounded-md text-[10px]">{employees.length}</span>
-          </button>
-          <button
-            onClick={() => setActiveTableTab('admin')}
-            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition min-h-[34px] cursor-pointer flex items-center gap-1.5 shrink-0 ${
-              activeTableTab === 'admin'
-                ? 'bg-purple-800 text-white shadow-2xs'
-                : 'bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200/60'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span>Admin</span>
-            <span className="px-1.5 py-0.2 bg-purple-200 text-purple-900 rounded-md text-[10px] font-bold">{totalAdmins}</span>
+            <span className="hidden sm:inline">Semua Karyawan</span>
+            <span className="px-1.5 py-0.2 bg-white/20 rounded-md text-[10px]">{clinicalEmployees.length}</span>
           </button>
           <button
             onClick={() => setActiveTableTab('dokter')}
@@ -551,7 +504,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama, NIP, username..."
+            placeholder="Cari nama, panggilan, atau NIP..."
             className="w-full md:w-64 pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-purple-500 min-h-[36px]"
           />
         </div>
@@ -559,219 +512,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
 
       <div className="space-y-6">
         {/* ========================================================= */}
-        {/* 1. TABEL AKUN ADMINISTRATOR */}
-        {/* ========================================================= */}
-        {(activeTableTab === 'all' || activeTableTab === 'admin') && (
-          <div className="bg-white rounded-2xl border border-purple-200/80 shadow-xs overflow-hidden">
-            <div className="px-4 py-3.5 bg-gradient-to-r from-purple-50 via-purple-50/40 to-white border-b border-purple-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center shadow-xs">
-                  <Shield className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-900 text-sm">Tabel Akun Administrator &amp; Manajemen</h3>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                      {adminEmployees.length} Akun Terdaftar
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Pengelola hak akses, konfigurasi sistem, dan manajemen data rumah sakit
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Mobile Cards (< sm) */}
-            <div className="sm:hidden divide-y divide-purple-100">
-              {adminEmployees.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400">
-                  Tidak ada akun administrator yang cocok dengan filter.
-                </div>
-              ) : (
-                adminEmployees.map((emp) => {
-                  const isCurrent = emp.id === currentUser.id;
-                  return (
-                    <div key={emp.id} className="p-3.5 space-y-2 bg-white">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center space-x-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-purple-900 text-white font-bold flex items-center justify-center text-xs shrink-0">
-                            {emp.name.substring(0, 2).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-bold text-slate-900 text-xs truncate">
-                              {emp.name} {isCurrent && <span className="text-[9px] text-purple-700">(Anda)</span>}
-                            </div>
-                            <div className="text-[11px] text-slate-500 font-mono truncate">
-                              @{emp.username} · NIP: {emp.nip}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => handleToggleStatus(emp)}
-                            className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${
-                              emp.status === 'aktif' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                            }`}
-                          >
-                            {emp.status === 'aktif' ? 'Aktif' : 'Nonaktif'}
-                          </button>
-                          <button
-                            onClick={() => {
-                              setEditingEmployee(emp);
-                              setForm({
-                                name: emp.name,
-                                nickname: (emp.role === 'dokter' ? getDoctorNickname(emp) : emp.nickname) || '',
-                                gender: emp.gender || getEmployeeGender(emp),
-                                username: emp.username,
-                                password: '',
-                                role: emp.role,
-                                nip: emp.nip,
-                                phone: emp.phone,
-                                email: emp.email,
-                                status: emp.status,
-                                specialization: emp.specialization || '',
-                                specialDuty: emp.specialDuty || '',
-                                skillLevel: emp.skillLevel || 'Senior',
-                              });
-                              setFormError('');
-                              setShowAddModal(true);
-                            }}
-                            className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg"
-                            title="Edit Akun"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-purple-50/50 border-b border-purple-100 text-slate-700 font-bold">
-                  <tr>
-                    <th className="p-3 w-12 text-center">No</th>
-                    <th className="p-3">Nama Administrator &amp; NIP</th>
-                    <th className="p-3">Username Login</th>
-                    <th className="p-3">Kata Sandi</th>
-                    <th className="p-3">Hak Akses Sistem</th>
-                    <th className="p-3">Kontak &amp; Email</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-purple-50">
-                  {adminEmployees.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="p-6 text-center text-slate-400">
-                        Tidak ada akun administrator yang cocok dengan filter pencarian.
-                      </td>
-                    </tr>
-                  ) : (
-                    adminEmployees.map((emp, idx) => {
-                      const isCurrent = emp.id === currentUser.id;
-                      return (
-                        <tr key={emp.id} className="hover:bg-purple-50/40 transition">
-                          <td className="p-3 text-center text-slate-400 font-mono text-[11px]">
-                            {idx + 1}
-                          </td>
-                          <td className="p-3">
-                            <div className="flex items-center space-x-2.5">
-                              <div className="w-8 h-8 rounded-lg bg-purple-900 text-white font-bold flex items-center justify-center text-xs">
-                                {emp.name.substring(0, 2).toUpperCase()}
-                              </div>
-                              <div>
-                                <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                  <span>{emp.name}</span>
-                                  {isCurrent && (
-                                    <span className="text-[9px] px-1.5 py-0.2 bg-purple-100 text-purple-800 rounded font-semibold border border-purple-200">
-                                      Anda
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] text-slate-400 font-mono">
-                                  NIP: {emp.nip} {emp.nickname ? `• (${emp.nickname})` : ''}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="p-3 font-mono text-purple-950 font-bold">
-                            @{emp.username}
-                          </td>
-                          <td className="p-3 font-mono text-slate-600">
-                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200 tracking-wider">
-                              ••••••••
-                            </span>
-                          </td>
-                          <td className="p-3">
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 inline-flex items-center gap-1">
-                              <Shield className="w-3 h-3" />
-                              Administrator
-                            </span>
-                          </td>
-                          <td className="p-3 text-[11px] text-slate-600">
-                            <div>{emp.phone || '-'}</div>
-                            <div className="text-slate-400">{emp.email || '-'}</div>
-                          </td>
-                          <td className="p-3">
-                            <button
-                              onClick={() => handleToggleStatus(emp)}
-                              className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase transition cursor-pointer ${
-                                emp.status === 'aktif'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-rose-100 text-rose-800'
-                              }`}
-                              title="Ubah status aktif akun"
-                            >
-                              {emp.status === 'aktif' ? 'Aktif' : 'Nonaktif'}
-                            </button>
-                          </td>
-                          <td className="p-3 text-right">
-                            <div className="flex items-center justify-end space-x-1">
-                              <button
-                                onClick={() => {
-                                  setEditingEmployee(emp);
-                                  setForm({
-                                    name: emp.name,
-                                    nickname: (emp.role === 'dokter' ? getDoctorNickname(emp) : emp.nickname) || '',
-                                    gender: emp.gender || getEmployeeGender(emp),
-                                    username: emp.username,
-                                    password: '',
-                                    role: emp.role,
-                                    nip: emp.nip,
-                                    phone: emp.phone,
-                                    email: emp.email,
-                                    status: emp.status,
-                                    specialization: emp.specialization || '',
-                                    specialDuty: emp.specialDuty || '',
-                                    skillLevel: emp.skillLevel || 'Senior',
-                                  });
-                                  setFormError('');
-                                  setShowAddModal(true);
-                                }}
-                                className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition"
-                                title="Edit Akun"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* ========================================================= */}
-        {/* 2. TABEL AKUN DOKTER HEMODIALISA */}
+        {/* 1. DATA DOKTER HEMODIALISA */}
         {/* ========================================================= */}
         {(activeTableTab === 'all' || activeTableTab === 'dokter') && (
           <div className="bg-white rounded-2xl border border-blue-200/80 shadow-xs overflow-hidden">
@@ -782,7 +523,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-900 text-sm">Tabel Akun Dokter Hemodialisa</h3>
+                    <h3 className="font-bold text-slate-900 text-sm">Data Dokter Hemodialisa</h3>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
                       {doctorEmployees.length} Dokter Terdaftar
                     </span>
@@ -798,11 +539,10 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
             <div className="sm:hidden divide-y divide-blue-100">
               {doctorEmployees.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
-                  Tidak ada akun dokter yang cocok dengan filter pencarian.
+                  Tidak ada data dokter yang cocok dengan filter pencarian.
                 </div>
               ) : (
                 doctorEmployees.map((emp) => {
-                  const isCurrent = emp.id === currentUser.id;
                   return (
                     <div key={emp.id} className="p-3.5 space-y-2.5 bg-white">
                       <div className="flex items-start justify-between gap-2">
@@ -815,7 +555,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                               {emp.name}
                             </div>
                             <div className="text-[11px] text-slate-500 font-mono truncate">
-                              {getDoctorNickname(emp) || emp.nickname || `@${emp.username}`} · {emp.phone || '-'}
+                              {getDoctorNickname(emp) || emp.nickname || 'Dokter HD'} · {emp.phone || (emp.nip ? `NIP: ${emp.nip}` : '-')}
                             </div>
                           </div>
                         </div>
@@ -850,19 +590,17 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                               setShowAddModal(true);
                             }}
                             className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg"
-                            title="Edit Akun"
+                            title="Edit Data Dokter"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
-                          {!isCurrent && (
-                            <button
-                              onClick={() => handleDeleteEmployee(emp)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-                              title="Hapus Akun Dokter"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                            onClick={() => handleDeleteEmployee(emp)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                            title="Hapus Data Dokter"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                       <select
@@ -891,8 +629,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     <th className="p-3 w-12 text-center">No</th>
                     <th className="p-3">Nama Dokter &amp; NIP</th>
                     <th className="p-3">Nama Singkat / Panggilan</th>
-                    <th className="p-3">Username Login</th>
-                    <th className="p-3">Kata Sandi</th>
                     <th className="p-3">Spesialisasi &amp; Tugas Jaga</th>
                     <th className="p-3">Kontak &amp; Email</th>
                     <th className="p-3">Status</th>
@@ -902,13 +638,12 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 <tbody className="divide-y divide-blue-50">
                   {doctorEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="p-6 text-center text-slate-400">
-                        Tidak ada akun dokter yang cocok dengan filter pencarian.
+                      <td colSpan={7} className="p-6 text-center text-slate-400">
+                        Tidak ada data dokter yang cocok dengan filter pencarian.
                       </td>
                     </tr>
                   ) : (
                     doctorEmployees.map((emp, idx) => {
-                      const isCurrent = emp.id === currentUser.id;
                       return (
                         <tr key={emp.id} className="hover:bg-blue-50/40 transition">
                           <td className="p-3 text-center text-slate-400 font-mono text-[11px]">
@@ -920,16 +655,11 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                                 {emp.name.substring(0, 2).toUpperCase()}
                               </div>
                               <div>
-                                <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                  <span>{emp.name}</span>
-                                  {isCurrent && (
-                                    <span className="text-[9px] px-1.5 py-0.2 bg-blue-100 text-blue-800 rounded font-semibold border border-blue-200">
-                                      Anda
-                                    </span>
-                                  )}
+                                <div className="font-bold text-slate-900">
+                                  {emp.name}
                                 </div>
                                 <div className="text-[11px] text-slate-400 font-mono">
-                                  NIP: {emp.nip}
+                                  NIP: {emp.nip || '-'}
                                 </div>
                               </div>
                             </div>
@@ -942,14 +672,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">-</span>
                             )}
-                          </td>
-                          <td className="p-3 font-mono text-blue-950 font-bold">
-                            @{emp.username}
-                          </td>
-                          <td className="p-3 font-mono text-slate-600">
-                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200 tracking-wider">
-                              ••••••••
-                            </span>
                           </td>
                           <td className="p-3">
                             <div className="flex items-center gap-1.5">
@@ -993,7 +715,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : 'bg-rose-100 text-rose-800'
                               }`}
-                              title="Ubah status aktif akun"
+                              title="Aktifkan / nonaktifkan karyawan"
                             >
                               {emp.status === 'aktif' ? 'Aktif' : 'Nonaktif'}
                             </button>
@@ -1022,19 +744,17 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                                   setShowAddModal(true);
                                 }}
                                 className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition"
-                                title="Edit Akun"
+                                title="Edit Data Dokter"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
-                              {!isCurrent && (
-                                <button
-                                  onClick={() => handleDeleteEmployee(emp)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                                  title="Hapus Akun Dokter"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              <button
+                                onClick={() => handleDeleteEmployee(emp)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                                title="Hapus Data Dokter"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1048,7 +768,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         )}
 
         {/* ========================================================= */}
-        {/* 3. TABEL AKUN PERAWAT HEMODIALISA */}
+        {/* 2. DATA PERAWAT HEMODIALISA */}
         {/* ========================================================= */}
         {(activeTableTab === 'all' || activeTableTab === 'perawat') && (
           <div className="bg-white rounded-2xl border border-teal-200/80 shadow-xs overflow-hidden">
@@ -1059,7 +779,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-900 text-sm">Tabel Akun Perawat Hemodialisa</h3>
+                    <h3 className="font-bold text-slate-900 text-sm">Data Perawat Hemodialisa</h3>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
                       {nurseEmployees.length} Perawat Terdaftar
                     </span>
@@ -1075,12 +795,11 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
             <div className="sm:hidden divide-y divide-teal-100">
               {nurseEmployees.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
-                  Tidak ada akun perawat yang cocok dengan filter pencarian.
+                  Tidak ada data perawat yang cocok dengan filter pencarian.
                 </div>
               ) : (
                 nurseEmployees.map((emp) => {
                   const groupInfo = getNurseScheduleGroupInfo(emp);
-                  const isCurrent = emp.id === currentUser.id;
                   const effectiveRole = normalizeEmployeeRole(emp.role, emp.specialization);
                   return (
                     <div key={emp.id} className="p-3.5 space-y-2.5 bg-white">
@@ -1095,7 +814,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                               <span className={`px-1.5 py-0.2 rounded font-bold border ${groupInfo.badgeClass}`}>
                                 #{groupInfo.groupNumber}
                               </span>
-                              <span className="font-mono">{emp.phone || `@${emp.username}`}</span>
+                              <span className="font-mono">{emp.phone || (emp.nip ? `NIP: ${emp.nip}` : '-')}</span>
                             </div>
                           </div>
                         </div>
@@ -1134,15 +853,13 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
-                          {!isCurrent && (
-                            <button
-                              onClick={() => handleDeleteEmployee(emp)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-                              title="Hapus Akun Karyawan"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                            onClick={() => handleDeleteEmployee(emp)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                            title="Hapus Data Karyawan"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
@@ -1181,8 +898,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     <th className="p-3">Urutan Matrik</th>
                     <th className="p-3">Nama Perawat &amp; NIP</th>
                     <th className="p-3">Nama Panggilan</th>
-                    <th className="p-3">Username Login</th>
-                    <th className="p-3">Kata Sandi</th>
                     <th className="p-3">Peran / Jabatan</th>
                     <th className="p-3">Tugas Khusus</th>
                     <th className="p-3">Kontak &amp; Email</th>
@@ -1193,15 +908,13 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 <tbody className="divide-y divide-teal-50">
                   {nurseEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="p-6 text-center text-slate-400">
-                        Tidak ada akun perawat yang cocok dengan filter pencarian.
+                      <td colSpan={8} className="p-6 text-center text-slate-400">
+                        Tidak ada data perawat yang cocok dengan filter pencarian.
                       </td>
                     </tr>
                   ) : (
                     nurseEmployees.map((emp) => {
-                      const badge = getRoleBadge(emp.role);
                       const groupInfo = getNurseScheduleGroupInfo(emp);
-                      const isCurrent = emp.id === currentUser.id;
 
                       return (
                         <tr key={emp.id} className="hover:bg-teal-50/40 transition">
@@ -1216,16 +929,11 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                                 {emp.name.substring(0, 2).toUpperCase()}
                               </div>
                               <div>
-                                <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                  <span>{emp.name}</span>
-                                  {isCurrent && (
-                                    <span className="text-[9px] px-1.5 py-0.2 bg-teal-100 text-teal-800 rounded font-semibold border border-teal-200">
-                                      Anda
-                                    </span>
-                                  )}
+                                <div className="font-bold text-slate-900">
+                                  {emp.name}
                                 </div>
                                 <div className="text-[11px] text-slate-400 font-mono">
-                                  NIP: {emp.nip}
+                                  NIP: {emp.nip || '-'}
                                 </div>
                               </div>
                             </div>
@@ -1238,14 +946,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">-</span>
                             )}
-                          </td>
-                          <td className="p-3 font-mono text-teal-950 font-bold">
-                            @{emp.username}
-                          </td>
-                          <td className="p-3 font-mono text-slate-600">
-                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200 tracking-wider">
-                              ••••••••
-                            </span>
                           </td>
                           <td className="p-3">
                             <select
@@ -1306,7 +1006,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : 'bg-rose-100 text-rose-800'
                               }`}
-                              title="Ubah status aktif akun"
+                              title="Aktifkan / nonaktifkan karyawan"
                             >
                               {emp.status === 'aktif' ? 'Aktif' : 'Nonaktif'}
                             </button>
@@ -1340,15 +1040,13 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
-                              {!isCurrent && (
-                                <button
-                                  onClick={() => handleDeleteEmployee(emp)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                                  title="Hapus Akun Karyawan"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              <button
+                                onClick={() => handleDeleteEmployee(emp)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                                title="Hapus Data Karyawan"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1374,12 +1072,12 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                    {editingEmployee ? 'Edit Data Akun Karyawan' : 'Tambah Akun Karyawan Baru'}
+                    {editingEmployee ? 'Edit Data Karyawan' : 'Tambah Karyawan Baru'}
                   </h3>
                   <p className="text-[11px] text-slate-500 font-medium">
                     {editingEmployee
-                      ? `Perbarui profil, peran tugas klinis, dan kata sandi akun @${editingEmployee.username}`
-                      : 'Isi formulir berikut untuk menambahkan staf atau dokter baru ke sistem'}
+                      ? `Perbarui data profil, peran tugas klinis, dan status keaktifan ${editingEmployee.name}`
+                      : 'Isi formulir berikut untuk menambahkan perawat atau dokter baru ke daftar karyawan'}
                   </p>
                 </div>
               </div>
@@ -1422,7 +1120,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                   {/* 2. Nama Panggilan */}
                   <div>
                     <label className="block font-bold text-slate-800 mb-1 flex items-center justify-between">
-                      <span>2. Nama Panggilan <span className="text-rose-500">*</span></span>
+                      <span>2. Nama Panggilan</span>
                       <span className="text-[10px] text-teal-600 font-semibold bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
                         Dashboard &amp; Plotting
                       </span>
@@ -1436,28 +1134,10 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     />
                   </div>
 
-                  {/* 3. Username login */}
-                  <div>
+                  {/* 3. Peran/Jabatan */}
+                  <div className="sm:col-span-2">
                     <label className="block font-bold text-slate-800 mb-1">
-                      3. Username Login <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative flex items-center">
-                      <span className="absolute left-3 text-slate-400 font-mono font-bold">@</span>
-                      <input
-                        type="text"
-                        required
-                        value={form.username || ''}
-                        onChange={(e) => setForm({ ...form, username: e.target.value })}
-                        placeholder="fransisca"
-                        className="w-full pl-7 pr-3 py-2 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-teal-500 font-mono text-slate-900 bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  {/* 4. Peran/Jabatan */}
-                  <div>
-                    <label className="block font-bold text-slate-800 mb-1">
-                      4. Peran / Jabatan <span className="text-rose-500">*</span>
+                      3. Peran / Jabatan <span className="text-rose-500">*</span>
                     </label>
                     <select
                       value={normalizeEmployeeRole(form.role, form.specialization)}
@@ -1485,7 +1165,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                       <option value="pj_shift">KATIM (Ketua Tim)</option>
                       <option value="kepala_ruangan">Kepala Ruang (Karu)</option>
                       <option value="dokter">Dokter Hemodialisa</option>
-                      <option value="admin">Administrator Unit</option>
                     </select>
                   </div>
 
@@ -1612,10 +1291,10 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     </div>
                   )}
 
-                  {/* 5. Jenis Kelamin */}
+                  {/* 4. Jenis Kelamin */}
                   <div>
                     <label className="block font-bold text-slate-800 mb-1">
-                      5. Jenis Kelamin (Urutan Matrik) <span className="text-rose-500">*</span>
+                      4. Jenis Kelamin (Urutan Matrik) <span className="text-rose-500">*</span>
                     </label>
                     <select
                       value={form.gender || 'L'}
@@ -1627,25 +1306,25 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     </select>
                   </div>
 
-                  {/* 6. Status Akun */}
+                  {/* 5. Status Karyawan */}
                   <div>
                     <label className="block font-bold text-slate-800 mb-1">
-                      6. Status Akun <span className="text-rose-500">*</span>
+                      5. Status Karyawan <span className="text-rose-500">*</span>
                     </label>
                     <select
                       value={form.status || 'aktif'}
                       onChange={(e) => setForm({ ...form, status: e.target.value as 'aktif' | 'nonaktif' })}
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-teal-500 font-bold text-slate-800 bg-white cursor-pointer"
                     >
-                      <option value="aktif">Aktif (Dinas &amp; Login)</option>
-                      <option value="nonaktif">Nonaktif (Cuti / Non-aktif)</option>
+                      <option value="aktif">Aktif (Bertugas)</option>
+                      <option value="nonaktif">Nonaktif (Cuti / Tidak Aktif)</option>
                     </select>
                   </div>
 
-                  {/* 7. Nomor HP */}
-                  <div>
+                  {/* 6. Nomor HP */}
+                  <div className="sm:col-span-2">
                     <label className="block font-bold text-slate-800 mb-1 flex items-center justify-between">
-                      <span>7. Nomor HP / WhatsApp</span>
+                      <span>6. Nomor HP / WhatsApp</span>
                       <span className="text-[10px] text-slate-400">Koordinasi &amp; WhatsApp</span>
                     </label>
                     <div className="relative flex items-center">
@@ -1704,7 +1383,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
 
               {/* Modal Footer (Fixed) */}
               <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/80 shrink-0 flex items-center justify-between">
-                {editingEmployee && editingEmployee.id !== currentUser.id ? (
+                {editingEmployee ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -1715,7 +1394,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     className="px-3 py-1.5 font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition flex items-center gap-1.5 cursor-pointer text-xs"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Hapus Akun Ini</span>
+                    <span>Hapus Karyawan Ini</span>
                   </button>
                 ) : (
                   <div />
@@ -1734,7 +1413,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     className="px-5 py-2 font-bold text-white bg-purple-700 hover:bg-purple-800 rounded-xl transition shadow-xs cursor-pointer text-xs flex items-center gap-1.5"
                   >
                     <Check className="w-3.5 h-3.5" />
-                    <span>{editingEmployee ? 'Simpan Perubahan Akun' : 'Simpan Akun Baru'}</span>
+                    <span>{editingEmployee ? 'Simpan Perubahan' : 'Simpan Karyawan'}</span>
                   </button>
                 </div>
               </div>
@@ -1750,7 +1429,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-sm font-bold text-rose-700 flex items-center gap-1.5">
                 <Trash2 className="w-4 h-4 text-rose-600" />
-                <span>Hapus Akun Karyawan</span>
+                <span>Hapus Data Karyawan</span>
               </h3>
               <button
                 onClick={() => setDeleteTargetEmp(null)}
@@ -1762,12 +1441,12 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
 
             <div className="py-3 space-y-3">
               <p className="text-slate-700 leading-relaxed">
-                Apakah Anda yakin ingin menghapus akun karyawan berikut secara permanen dari sistem?
+                Apakah Anda yakin ingin menghapus data karyawan berikut secara permanen dari sistem?
               </p>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
                 <div className="font-bold text-slate-900 text-sm">{deleteTargetEmp.name}</div>
-                <div className="text-slate-500 text-[11px] font-mono">NIP: {deleteTargetEmp.nip} • @{deleteTargetEmp.username}</div>
+                <div className="text-slate-500 text-[11px] font-mono">NIP: {deleteTargetEmp.nip || '-'}</div>
                 <div className="flex items-center gap-1.5 pt-1">
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-800">
                     {deleteTargetEmp.role === 'perawat'
@@ -1776,9 +1455,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                       ? 'KATIM HD'
                       : deleteTargetEmp.role === 'kepala_ruangan'
                       ? 'Kepala Ruang'
-                      : deleteTargetEmp.role === 'dokter'
-                      ? 'Dokter HD'
-                      : 'Admin'}
+                      : 'Dokter HD'}
                   </span>
                   {deleteTargetEmp.specialization && (
                     <span className="text-[10px] text-slate-500">{deleteTargetEmp.specialization}</span>
@@ -1787,7 +1464,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
               </div>
 
               <p className="text-[11px] text-rose-600 font-semibold bg-rose-50 p-2 rounded-lg border border-rose-100">
-                Tindakan ini tidak dapat dibatalkan. Seluruh jadwal dan penugasan perawat ini akan dibersihkan dari sistem.
+                Tindakan ini tidak dapat dibatalkan. Seluruh jadwal dan penugasan karyawan ini akan dibersihkan dari sistem.
               </p>
             </div>
 
@@ -1805,7 +1482,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                 className="px-4 py-1.5 font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition shadow-xs flex items-center space-x-1 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Ya, Hapus Akun</span>
+                <span>Ya, Hapus Karyawan</span>
               </button>
             </div>
           </div>

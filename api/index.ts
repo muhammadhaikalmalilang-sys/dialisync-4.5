@@ -213,6 +213,47 @@ function getCachedExportCounts(): any | null {
 
 export const SUPABASE_URL = resolveSupabaseUrl(process.env.SUPABASE_URL);
 const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim().replace(/^['"]|['"]$/g, '');
+const APP_ACCESS_PIN = (process.env.APP_ACCESS_PIN || '').trim();
+const SESSION_SIGNING_KEY =
+  (process.env.SESSION_SECRET || '').trim() ||
+  (SUPABASE_SERVICE_ROLE_KEY
+    ? crypto.createHmac('sha256', 'dialisync-session-v1').update(SUPABASE_SERVICE_ROLE_KEY).digest('hex')
+    : crypto.randomBytes(32).toString('hex'));
+
+function verifyPinConstantTime(candidate: string, expected: string): boolean {
+  if (!expected) return false;
+  const a = crypto.createHash('sha256').update(candidate).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function issueAccessToken(): string {
+  const payload = Buffer.from(
+    JSON.stringify({ iat: Date.now(), exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SIGNING_KEY).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAccessToken(token?: string): boolean {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SIGNING_KEY).update(payload).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return typeof parsed?.exp === 'number' && parsed.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
 
 function createSupabaseFetch(apiKey: string): typeof fetch | undefined {
   if (!apiKey.startsWith('sb_secret_') && !apiKey.startsWith('sb_publishable_')) {
@@ -240,12 +281,6 @@ if (SUPABASE_SERVICE_ROLE_KEY) {
     console.error('[DIALISYNC] Gagal menginisialisasi Supabase client:', err);
     supabase = null;
   }
-}
-
-function hashPassword(plain: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
-  return `scrypt:${salt}:${derived}`;
 }
 
 function requireSupabase(res: Response): SupabaseClient | null {
@@ -575,24 +610,26 @@ async function seedFromExportOrInitial(client: SupabaseClient, force = false): P
     }
   }
 
-  const employeeRows = (dataset.employees || []).map((e: any) => ({
-    id: e.id,
-    username: e.username,
-    password_hash: e.passwordHash || hashPassword(e.password || 'perawat123'),
-    name: e.name,
-    nickname: e.nickname ?? null,
-    gender: e.gender ?? null,
-    role: e.role,
-    nip: e.nip ?? '',
-    phone: e.phone ?? '',
-    email: e.email ?? '',
-    status: e.status ?? 'aktif',
-    specialization: e.specialization ?? '',
-    skill_level: e.skillLevel ?? null,
-    special_duty: e.specialDuty ?? null,
-    is_active: e.isActive ?? e.status !== 'nonaktif',
-    created_at: e.createdAt ?? null,
-  }));
+  const employeeRows = (dataset.employees || [])
+    .filter((e: any) => e && e.role !== 'admin')
+    .map((e: any) => ({
+      id: e.id,
+      username: (e.username || `staff_${String(e.id || Date.now()).toLowerCase()}`).trim().toLowerCase(),
+      password_hash: 'NO_LOGIN_ACCOUNT',
+      name: e.name,
+      nickname: e.nickname ?? null,
+      gender: e.gender ?? null,
+      role: e.role,
+      nip: e.nip ?? '',
+      phone: e.phone ?? '',
+      email: e.email ?? '',
+      status: e.status ?? 'aktif',
+      specialization: e.specialization ?? '',
+      skill_level: e.skillLevel ?? null,
+      special_duty: e.specialDuty ?? null,
+      is_active: e.isActive ?? e.status !== 'nonaktif',
+      created_at: e.createdAt ?? null,
+    }));
 
   const zoneRows = (dataset.zones || DEFAULT_ZONES).map((z: any) => ({
     id: z.id,
@@ -700,15 +737,45 @@ export function createApiApp(): Express {
   const app = express();
   app.use(express.json({ limit: '25mb' }));
 
+  // Verify access PIN when APP_ACCESS_PIN is configured on the server
+  app.post('/api/auth/verify', (req, res) => {
+    if (!APP_ACCESS_PIN) {
+      return res.json({ ok: true, pinRequired: false, token: issueAccessToken() });
+    }
+    const candidate = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!candidate || !verifyPinConstantTime(candidate, APP_ACCESS_PIN)) {
+      return res.status(401).json({ error: 'PIN akses tidak sesuai.', pinRequired: true });
+    }
+    return res.json({ ok: true, pinRequired: true, token: issueAccessToken() });
+  });
+
+  // Protect operational API endpoints when APP_ACCESS_PIN is set
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.path === '/auth/verify') {
+      return next();
+    }
+    if (!APP_ACCESS_PIN) {
+      return next();
+    }
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!verifyAccessToken(token)) {
+      return res.status(401).json({ error: 'PIN akses diperlukan.', pinRequired: true });
+    }
+    return next();
+  });
+
   // Health & migration readiness check (never leaks secrets)
   app.get('/api/health', async (_req, res) => {
     const exportCounts = getCachedExportCounts();
+    const pinRequired = Boolean(APP_ACCESS_PIN);
 
     if (!supabase) {
       return res.json({
         ok: true,
         supabaseConfigured: false,
         schemaReady: false,
+        pinRequired,
         projectId: SUPABASE_PROJECT_ID,
         supabaseUrl: SUPABASE_URL,
         exportCounts,
@@ -723,6 +790,7 @@ export function createApiApp(): Express {
           ok: true,
           supabaseConfigured: true,
           schemaReady: false,
+          pinRequired,
           authError: classified.isAuthError,
           permissionError: classified.isPermissionError,
           schemaMissing: classified.isSchemaMissing,
@@ -736,6 +804,7 @@ export function createApiApp(): Express {
         ok: true,
         supabaseConfigured: true,
         schemaReady: true,
+        pinRequired,
         projectId: SUPABASE_PROJECT_ID,
         supabaseUrl: SUPABASE_URL,
         employeeCount: count || 0,
@@ -747,6 +816,7 @@ export function createApiApp(): Express {
         ok: true,
         supabaseConfigured: true,
         schemaReady: false,
+        pinRequired,
         authError: classified.isAuthError,
         permissionError: classified.isPermissionError,
         schemaMissing: classified.isSchemaMissing,
@@ -814,9 +884,19 @@ export function createApiApp(): Express {
         }
       }
 
+      // Clean out legacy admin login accounts from Supabase while preserving all doctors & nurses
+      const hasLegacyAdminRows = empRows.some((r: any) => r.role === 'admin');
+      if (hasLegacyAdminRows) {
+        const nonAdminRows = empRows.filter((r: any) => r.role !== 'admin');
+        if (nonAdminRows.length > 0) {
+          await client.from('employees').delete().eq('role', 'admin');
+          empRows = nonAdminRows;
+        }
+      }
+
       const employees = empRows
         .map(mapEmployeeRowToClient)
-        .filter((e) => !isInvalidNurseAccount(e) && !isRecapOrSummaryIdentifier(e.name));
+        .filter((e) => e.role !== 'admin' && !isInvalidNurseAccount(e) && !isRecapOrSummaryIdentifier(e.name));
       const schedules = schRows
         .map(mapScheduleRow)
         .filter((s) => s.employeeId && !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) && !isRecapOrSummaryIdentifier(s.employeeId));
@@ -877,17 +957,29 @@ export function createApiApp(): Express {
         existingRows.map((r: any) => [r.id, r.password_hash])
       );
 
+      const usedUsernames = new Set<string>();
       const rows = list
-        .filter((e) => e && e.id && e.username && !isInvalidNurseAccount(e))
-        .map((e) => {
-          const passwordHash =
-            e.password && e.password.trim()
-              ? hashPassword(e.password.trim())
-              : existingHashMap.get(e.id) || hashPassword('internal-only');
+        .filter((e) => e && e.id && e.role !== 'admin' && !isInvalidNurseAccount(e))
+        .map((e, idx) => {
+          const baseSlug = (
+            e.username?.trim().toLowerCase() ||
+            String(e.name || e.id)
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '_')
+              .replace(/^_+|_+$/g, '') ||
+            `karyawan_${idx + 1}`
+          );
+          let uniqueUsername = baseSlug;
+          let suffix = 1;
+          while (usedUsernames.has(uniqueUsername)) {
+            uniqueUsername = `${baseSlug}_${suffix++}`;
+          }
+          usedUsernames.add(uniqueUsername);
+
           return {
             id: e.id,
-            username: e.username.trim().toLowerCase(),
-            password_hash: passwordHash,
+            username: uniqueUsername,
+            password_hash: existingHashMap.get(e.id) || 'NO_LOGIN_ACCOUNT',
             name: e.name,
             nickname: e.nickname ?? null,
             gender: e.gender ?? null,
@@ -922,8 +1014,8 @@ export function createApiApp(): Express {
     const client = requireSupabase(res);
     if (!client) return;
     const { id } = req.params;
-    if (!id || id === 'emp-admin') {
-      return res.status(400).json({ error: 'Tidak dapat menghapus profil administrator utama.' });
+    if (!id) {
+      return res.status(400).json({ error: 'ID karyawan tidak valid.' });
     }
     try {
       const results = await Promise.all([
@@ -990,6 +1082,39 @@ export function createApiApp(): Express {
         upsertBatch(client, 'schedules', changedRows),
       ]);
       return res.json({ ok: true, updated: changedRows.length, deleted: toDelete.length });
+    } catch (err: any) {
+      const classified = classifySupabaseError(err);
+      return res.status(classified.status).json({ error: classified.message });
+    }
+  });
+
+  // Incremental delta sync for schedules (fast, no full-table read/overwrite)
+  app.patch('/api/schedules', async (req, res) => {
+    const client = requireSupabase(res);
+    if (!client) return;
+    const upsertList = Array.isArray(req.body?.upsert) ? (req.body.upsert as ShiftSchedule[]) : [];
+    const deleteIds = Array.isArray(req.body?.deleteIds)
+      ? (req.body.deleteIds as unknown[]).filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+
+    try {
+      const rows = upsertList
+        .filter((s) => s && s.id && s.employeeId && s.date && !isRecapOrSummaryIdentifier(s.employeeId))
+        .map((s) => ({
+          id: s.id,
+          employee_id: s.employeeId,
+          date: s.date,
+          shift: s.shift,
+          note: s.note ?? null,
+          is_custom_override: Boolean(s.isCustomOverride),
+          updated_at: new Date().toISOString(),
+        }));
+
+      await Promise.all([
+        deleteByIds(client, 'schedules', deleteIds),
+        upsertBatch(client, 'schedules', rows),
+      ]);
+      return res.json({ ok: true, updated: rows.length, deleted: deleteIds.length });
     } catch (err: any) {
       const classified = classifySupabaseError(err);
       return res.status(classified.status).json({ error: classified.message });
@@ -1137,6 +1262,45 @@ export function createApiApp(): Express {
     }
   });
 
+  // Incremental delta sync for machine assignments
+  app.patch('/api/machine-assignments', async (req, res) => {
+    const client = requireSupabase(res);
+    if (!client) return;
+    const upsertList = Array.isArray(req.body?.upsert) ? (req.body.upsert as MachineAssignment[]) : [];
+    const deleteIds = Array.isArray(req.body?.deleteIds)
+      ? (req.body.deleteIds as unknown[]).filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+
+    try {
+      const rows = upsertList
+        .filter((a) => a && a.date && a.shift && a.machineId && (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId)))
+        .map((a) => ({
+          id: a.id || `${a.date}_${a.shift}_${a.machineId}`,
+          date: a.date,
+          shift: a.shift,
+          machine_id: a.machineId,
+          nurse_id: a.nurseId ?? null,
+          is_off: Boolean(a.isOff),
+          off_reason: a.offReason ?? null,
+          patient_name: a.patientName ?? null,
+          medical_record_no: a.medicalRecordNo ?? null,
+          target_uf: a.targetUF ?? null,
+          dialyzer_type: a.dialyzerType ?? null,
+          notes: a.notes ?? null,
+          updated_at: new Date().toISOString(),
+        }));
+
+      await Promise.all([
+        deleteByIds(client, 'machine_assignments', deleteIds),
+        upsertBatch(client, 'machine_assignments', rows),
+      ]);
+      return res.json({ ok: true, updated: rows.length, deleted: deleteIds.length });
+    } catch (err: any) {
+      const classified = classifySupabaseError(err);
+      return res.status(classified.status).json({ error: classified.message });
+    }
+  });
+
   // Sync special tasks
   app.put('/api/special-tasks', async (req, res) => {
     const client = requireSupabase(res);
@@ -1202,6 +1366,47 @@ export function createApiApp(): Express {
     }
   });
 
+  // Incremental delta sync for special tasks
+  app.patch('/api/special-tasks', async (req, res) => {
+    const client = requireSupabase(res);
+    if (!client) return;
+    const upsertList = Array.isArray(req.body?.upsert) ? (req.body.upsert as SpecialTask[]) : [];
+    const deleteIds = Array.isArray(req.body?.deleteIds)
+      ? (req.body.deleteIds as unknown[]).filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+
+    try {
+      const rows = upsertList
+        .filter((t) => t && t.id && t.assignedToId)
+        .map((t) => ({
+          id: t.id,
+          title: t.title,
+          description: t.description ?? '',
+          assigned_to_id: t.assignedToId,
+          employee_id: t.employeeId ?? null,
+          assigned_by_name: t.assignedByName ?? '',
+          date: t.date,
+          shift: t.shift,
+          priority: t.priority ?? 'normal',
+          status: t.status ?? 'pending',
+          category: t.category,
+          created_at: t.createdAt ?? '',
+          completed_at: t.completedAt ?? null,
+          completion_notes: t.completionNotes ?? null,
+          updated_at: new Date().toISOString(),
+        }));
+
+      await Promise.all([
+        deleteByIds(client, 'special_tasks', deleteIds),
+        upsertBatch(client, 'special_tasks', rows),
+      ]);
+      return res.json({ ok: true, updated: rows.length, deleted: deleteIds.length });
+    } catch (err: any) {
+      const classified = classifySupabaseError(err);
+      return res.status(classified.status).json({ error: classified.message });
+    }
+  });
+
   // Update app settings
   app.put('/api/settings', async (req, res) => {
     const client = requireSupabase(res);
@@ -1230,10 +1435,13 @@ export function createApiApp(): Express {
     }
   });
 
-  // Reset / Re-migrate dataset to Supabase
-  app.post('/api/reset', async (_req, res) => {
+  // Reset / Re-migrate dataset to Supabase (requires explicit confirmation header)
+  app.post('/api/reset', async (req, res) => {
     const client = requireSupabase(res);
     if (!client) return;
+    if (req.headers['x-confirm-reset'] !== 'RESET_CONFIRMED') {
+      return res.status(403).json({ error: 'Konfirmasi reset diperlukan untuk mencegah penghapusan data.' });
+    }
     try {
       const result = await seedFromExportOrInitial(client, true);
       return res.json({ ok: true, ...result });

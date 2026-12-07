@@ -115,26 +115,11 @@ export const INITIAL_DOCTORS: Doctor[] = [
 ];
 
 export const INITIAL_EMPLOYEES: UserAccount[] = [
-  {
-    id: 'emp-admin',
-    username: 'admin',
-    password: 'admin123',
-    name: 'Administrator Unit HD',
-    nickname: 'Admin',
-    gender: 'L',
-    role: 'admin',
-    nip: '198503152010011002',
-    phone: '0812-3456-7890',
-    email: 'admin.hemo@happyland.co.id',
-    status: 'aktif',
-    specialization: 'Sistem Informasi & Manajemen HD',
-    createdAt: '2026-01-01',
-  },
   // 17 Perawat dari Google Sheet (NIP 001 - 017 & Jabatan Resmi)
   {
     id: 'emp-twis',
     username: 'twis_fertilianti',
-    password: 'perawat123',
+    password: '',
     name: 'TWIS FERTILIANTI PW',
     nickname: 'Twis',
     gender: 'P',
@@ -149,7 +134,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-haikal',
     username: 'm_haikal',
-    password: 'perawat123',
+    password: '',
     name: 'M HAIKAL MALILANG',
     nickname: 'Haikal',
     gender: 'L',
@@ -164,7 +149,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-khoirudin',
     username: 'm_nor_khoirudin',
-    password: 'perawat123',
+    password: '',
     name: 'M NOR KHOIRUDIN',
     nickname: 'Khoirudin',
     gender: 'L',
@@ -179,7 +164,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-rizky',
     username: 'rizky_wahyu',
-    password: 'perawat123',
+    password: '',
     name: 'RIZKY WAHYU A',
     nickname: 'Rizky',
     gender: 'L',
@@ -194,7 +179,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-aprillia',
     username: 'aprillia_dwi',
-    password: 'perawat123',
+    password: '',
     name: 'APRILLIA DWI N',
     nickname: 'Aprillia',
     gender: 'P',
@@ -209,7 +194,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dea',
     username: 'dea_ika',
-    password: 'perawat123',
+    password: '',
     name: 'DEA IKA P',
     nickname: 'Dea',
     gender: 'P',
@@ -224,7 +209,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-novialita',
     username: 'novialita_a',
-    password: 'perawat123',
+    password: '',
     name: 'NOVIALITA ARYADI',
     nickname: 'Novialita',
     gender: 'P',
@@ -239,7 +224,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-brilli',
     username: 'y_brillisanto',
-    password: 'perawat123',
+    password: '',
     name: 'Y BRILLISANTO',
     nickname: 'Brilli',
     gender: 'L',
@@ -254,7 +239,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-annisa',
     username: 'annisa_nur',
-    password: 'perawat123',
+    password: '',
     name: 'ANNISA NURFAJRI M',
     nickname: 'Annisa',
     gender: 'P',
@@ -269,7 +254,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-siswantini',
     username: 'siswantini',
-    password: 'perawat123',
+    password: '',
     name: 'SISWANTINI CATUR P',
     nickname: 'Siswantini',
     gender: 'P',
@@ -284,7 +269,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-reni',
     username: 'reni_dwi',
-    password: 'perawat123',
+    password: '',
     name: 'RENI DWI A',
     nickname: 'Reni',
     gender: 'P',
@@ -299,7 +284,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-hari',
     username: 'hari_endah',
-    password: 'perawat123',
+    password: '',
     name: 'HARI ENDAH C',
     nickname: 'Hari',
     gender: 'P',
@@ -314,7 +299,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-ayu-w',
     username: 'ayu_wulandari',
-    password: 'perawat123',
+    password: '',
     name: 'AYU WULANDARI',
     nickname: 'Ayu W',
     gender: 'P',
@@ -329,7 +314,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-fransisca',
     username: 'fransisca',
-    password: 'perawat123',
+    password: '',
     name: 'FRANSISCA RANI L',
     nickname: 'Fransisca',
     gender: 'P',
@@ -344,7 +329,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-nita',
     username: 'nita_restiana',
-    password: 'perawat123',
+    password: '',
     name: 'NITA RESTIANA P',
     nickname: 'Nita',
     gender: 'P',
@@ -359,7 +344,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-rini',
     username: 'rini_wulandari',
-    password: 'perawat123',
+    password: '',
     name: 'RINI WULANDARI',
     nickname: 'Rini',
     gender: 'P',
@@ -374,7 +359,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-ayu-p',
     username: 'ayu_puspita',
-    password: 'perawat123',
+    password: '',
     name: 'AYU PUSPITA',
     nickname: 'Ayu P',
     gender: 'P',
@@ -390,7 +375,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1000',
     username: 'dr_addiniya',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Addiniya Nurul Azmi Burhan',
     nickname: 'dr. Addiniya',
     gender: 'P',
@@ -405,7 +390,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1001',
     username: 'dr_agnes',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Agnes Treyssia Sandewa',
     nickname: 'dr. Agnes',
     gender: 'P',
@@ -420,7 +405,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1002',
     username: 'dr_clara',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Clara Silviana Wahyudi',
     nickname: 'dr. Clara',
     gender: 'P',
@@ -435,7 +420,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1003',
     username: 'dr_surya',
-    password: 'dokter123',
+    password: '',
     name: 'dr. I Gede Surya Permana',
     nickname: 'dr. Surya',
     gender: 'L',
@@ -450,7 +435,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1004',
     username: 'dr_krishna',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Krishna Patria Arimurti',
     nickname: 'dr. Krishna',
     gender: 'L',
@@ -465,7 +450,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1005',
     username: 'dr_lilyana',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Lilyana Ulfa Wulandari',
     nickname: 'dr. Lilyana',
     gender: 'P',
@@ -480,7 +465,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1006',
     username: 'dr_paramitha',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Paramitha Kusumadewi',
     nickname: 'dr. Paramitha',
     gender: 'P',
@@ -495,7 +480,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1007',
     username: 'dr_alif',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Raden Alif Kuncorojati',
     nickname: 'dr. Alif',
     gender: 'L',
@@ -510,7 +495,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1008',
     username: 'dr_reza',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Reza Rizki Ramadhan',
     nickname: 'dr. Reza',
     gender: 'L',
@@ -525,7 +510,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1009',
     username: 'dr_talitha',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Talitha Ambar Islamey',
     nickname: 'dr. Talitha',
     gender: 'P',
@@ -540,7 +525,7 @@ export const INITIAL_EMPLOYEES: UserAccount[] = [
   {
     id: 'emp-dr-1010',
     username: 'dr_tika',
-    password: 'dokter123',
+    password: '',
     name: 'dr. Tika Heryasari',
     nickname: 'dr. Tika',
     gender: 'P',

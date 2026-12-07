@@ -8,9 +8,24 @@ import {
   AppSettings,
 } from '../types';
 
+let inMemoryAccessToken: string | null = null;
+
+export class ApiAuthError extends Error {
+  pinRequired: boolean;
+  constructor(message: string, pinRequired = true) {
+    super(message);
+    this.pinRequired = pinRequired;
+  }
+}
+
+export function setApiAccessToken(token: string | null) {
+  inMemoryAccessToken = token;
+}
+
 async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    ...(inMemoryAccessToken ? { Authorization: `Bearer ${inMemoryAccessToken}` } : {}),
     ...((options.headers as Record<string, string>) || {}),
   };
 
@@ -21,6 +36,9 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && data?.pinRequired) {
+      throw new ApiAuthError(data?.error || 'PIN akses diperlukan.', true);
+    }
     throw new Error(data?.error || `HTTP ${res.status}`);
   }
   return data as T;
@@ -30,6 +48,7 @@ export interface HealthResponse {
   ok: boolean;
   supabaseConfigured: boolean;
   schemaReady: boolean;
+  pinRequired?: boolean;
   authError?: boolean;
   permissionError?: boolean;
   schemaMissing?: boolean;
@@ -62,6 +81,17 @@ export const supabaseApi = {
     return apiFetch<HealthResponse>('/api/health');
   },
 
+  async verifyAccessPin(pin: string): Promise<{ ok: boolean; pinRequired: boolean; token: string }> {
+    const res = await apiFetch<{ ok: boolean; pinRequired: boolean; token: string }>('/api/auth/verify', {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    });
+    if (res.token) {
+      inMemoryAccessToken = res.token;
+    }
+    return res;
+  },
+
   async getBootstrap(): Promise<BootstrapResponse> {
     return apiFetch<BootstrapResponse>('/api/bootstrap');
   },
@@ -86,6 +116,13 @@ export const supabaseApi = {
     });
   },
 
+  async patchSchedules(payload: { upsert: ShiftSchedule[]; deleteIds: string[] }) {
+    return apiFetch<{ ok: boolean; updated: number; deleted: number }>('/api/schedules', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async saveMachines(machines: HDMachine[]) {
     return apiFetch<{ ok: boolean }>('/api/machines', {
       method: 'PUT',
@@ -107,6 +144,13 @@ export const supabaseApi = {
     });
   },
 
+  async patchMachineAssignments(payload: { upsert: MachineAssignment[]; deleteIds: string[] }) {
+    return apiFetch<{ ok: boolean; updated: number; deleted: number }>('/api/machine-assignments', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async saveSpecialTasks(tasks: SpecialTask[]) {
     return apiFetch<{ ok: boolean }>('/api/special-tasks', {
       method: 'PUT',
@@ -114,16 +158,17 @@ export const supabaseApi = {
     });
   },
 
+  async patchSpecialTasks(payload: { upsert: SpecialTask[]; deleteIds: string[] }) {
+    return apiFetch<{ ok: boolean; updated: number; deleted: number }>('/api/special-tasks', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async saveSettings(settings: AppSettings) {
     return apiFetch<{ ok: boolean }>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify({ settings }),
-    });
-  },
-
-  async resetAllData() {
-    return apiFetch<{ ok: boolean; seeded: boolean; counts?: any }>('/api/reset', {
-      method: 'POST',
     });
   },
 };
