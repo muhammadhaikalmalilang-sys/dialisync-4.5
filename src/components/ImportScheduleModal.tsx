@@ -3,7 +3,6 @@ import {
   X,
   FileSpreadsheet,
   Upload,
-  Link,
   ClipboardList,
   Sparkles,
   CheckCircle2,
@@ -38,7 +37,7 @@ interface ImportScheduleModalProps {
   showToast?: (message: string, type?: 'success' | 'error') => void;
 }
 
-type ImportSourceTab = 'FILE' | 'GOOGLE_SHEETS' | 'PASTE';
+type ImportSourceTab = 'FILE' | 'PASTE';
 
 export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
   isOpen,
@@ -46,9 +45,9 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
   defaultMonth,
   nurses,
   machines,
-  settings,
+  settings: _settings,
   onImportCompleted,
-  showToast = (msg) => alert(msg),
+  showToast = () => {},
 }) => {
   const currentMonth = defaultMonth || new Date().toISOString().substring(0, 7);
   const [activeTab, setActiveTab] = useState<ImportSourceTab>('FILE');
@@ -60,9 +59,6 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Google Sheets URL State
-  const [googleSheetUrl, setGoogleSheetUrl] = useState<string>(settings?.googleSpreadsheetIdOrUrl || '');
 
   // Direct Paste State
   const [pastedText, setPastedText] = useState<string>('');
@@ -138,34 +134,6 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
     }
   };
 
-  // Handle Google Sheets URL Fetch
-  const handleFetchGoogleSheets = async () => {
-    if (!googleSheetUrl.trim()) {
-      showToast('Masukkan URL Spreadsheet Google terlebih dahulu.', 'error');
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const result = await ScheduleImportService.fetchFromGoogleSheetsUrl(
-        googleSheetUrl,
-        selectedMonth,
-        nurses,
-        machines,
-        autoAllocateMachines
-      );
-      setParseResult(result);
-      if (result.isSuccess) {
-        setStep('PREVIEW');
-      } else {
-        showToast(result.message, 'error');
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Gagal memuat jadwal dari Google Sheets.', 'error');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   // Download Sample Template
   const handleDownloadTemplate = async () => {
     try {
@@ -221,7 +189,7 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
                 Import Jadwal Bulanan Perawat
               </h3>
               <p className="text-xs text-slate-500">
-                Impor dari file Excel (.xlsx), CSV, Google Sheets, atau salin-tempel matriks
+                Impor dari file Excel (.xlsx), CSV, atau salin-tempel matriks
               </p>
             </div>
           </div>
@@ -310,18 +278,6 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('GOOGLE_SHEETS')}
-                  className={`pb-2 text-xs font-bold transition flex items-center gap-1.5 border-b-2 ${
-                    activeTab === 'GOOGLE_SHEETS'
-                      ? 'border-teal-600 text-teal-700'
-                      : 'border-transparent text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  <Link className="w-4 h-4" />
-                  <span>Link Google Sheets</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setActiveTab('PASTE')}
                   className={`pb-2 text-xs font-bold transition flex items-center gap-1.5 border-b-2 ${
                     activeTab === 'PASTE'
@@ -374,44 +330,14 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
                 </div>
               )}
 
-              {/* Tab 2: Google Sheets Link */}
-              {activeTab === 'GOOGLE_SHEETS' && (
-                <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      URL atau ID Google Spreadsheet:
-                    </label>
-                    <input
-                      type="text"
-                      value={googleSheetUrl}
-                      onChange={(e) => setGoogleSheetUrl(e.target.value)}
-                      placeholder="https://docs.google.com/spreadsheets/d/1dbMVmdGGQEKrPfzcFtAaTyaYfC6BuPVCZLGJROVNK7k/edit"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono focus:outline-hidden focus:ring-2 focus:ring-teal-500"
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    *Pastikan spreadsheet memiliki akses "Siapa saja dengan link dapat melihat" atau dipublikasikan.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleFetchGoogleSheets}
-                    disabled={isLoading}
-                    className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 transition"
-                  >
-                    {isLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    <span>{isLoading ? 'Memuat dari Google Sheets...' : 'Ambil & Analisis Jadwal'}</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Tab 3: Copy Paste */}
+              {/* Tab 2: Copy Paste */}
               {activeTab === 'PASTE' && (
                 <div className="space-y-3">
                   <textarea
                     rows={8}
                     value={pastedText}
                     onChange={(e) => setPastedText(e.target.value)}
-                    placeholder="Tempelkan baris data matriks jadwal di sini (salinan dari Excel atau Google Sheets)..."
+                    placeholder="Tempelkan baris data matriks jadwal di sini (salinan dari Excel/CSV)..."
                     className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-teal-500"
                   />
                   <button

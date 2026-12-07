@@ -737,11 +737,31 @@ export function exportScheduleToPdf(options: GeneratePdfOptions): void {
  */
 export function printScheduleDirectly(options: GeneratePdfOptions): void {
   const doc = buildSchedulePdf(options);
-  const blobUrl = doc.output('bloburl');
-  const printWindow = window.open(blobUrl, '_blank');
-  if (printWindow) {
-    printWindow.focus();
-  } else {
-    window.print();
-  }
+  const blob = doc.output('blob');
+  const blobUrl = URL.createObjectURL(blob);
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.src = blobUrl;
+
+  iframe.onload = () => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      const fileName = `Jadwal_Shift_HD_${options.monthName}_${options.year}.pdf`;
+      doc.save(fileName);
+    }
+    setTimeout(() => {
+      iframe.remove();
+      URL.revokeObjectURL(blobUrl);
+    }, 60_000);
+  };
+
+  document.body.appendChild(iframe);
 }

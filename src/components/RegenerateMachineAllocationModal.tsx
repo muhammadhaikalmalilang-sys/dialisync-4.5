@@ -44,7 +44,7 @@ export const RegenerateMachineAllocationModal: React.FC<RegenerateMachineAllocat
   machines,
   assignments,
   onReallocationCompleted,
-  showToast = (msg) => alert(msg),
+  showToast = () => {},
 }) => {
   const [scope, setScope] = useState<'DAILY' | 'MONTHLY'>(defaultScope);
   const [targetShift, setTargetShift] = useState<'ALL' | 'PAGI' | 'SIANG'>(defaultShift);

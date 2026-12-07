@@ -8,7 +8,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export default defineConfig(() => {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
   return {
+    cacheDir: `/tmp/dialisync-vite-cache-${uid}`,
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
@@ -18,6 +20,7 @@ export default defineConfig(() => {
     server: {
       host: '0.0.0.0',
       port: 3000,
+      allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify - file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

@@ -39,13 +39,9 @@ import {
   UserPlus,
   RotateCcw,
   Sparkles,
-  FileSpreadsheet,
-  RefreshCw,
   Palmtree
 } from 'lucide-react';
-import { GoogleSheetsService } from '../domain/GoogleSheetsService';
-import { storage, isInvalidNurseAccount } from '../utils/storage';
-import { cloudSync } from '../services/cloudSync';
+import { isInvalidNurseAccount } from '../utils/bedValidation';
 
 interface SpecialTasksViewProps {
   currentUser: UserAccount;
@@ -104,45 +100,13 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
     try {
       if (scope === 'all') {
         const totalCount = specialTasks.length;
-        // 1. Clear in system state
         onUpdateTasks([]);
-
-        // 2. Clear in LocalStorage
-        storage.saveSpecialTasks([]);
-
-        // 3. Clear in Firebase Firestore completely
-        await cloudSync.clearAllSpecialTasks();
-
-        // 4. Clear in Google Sheets
-        const settings = storage.getSettings();
-        const gasUrl = settings?.googleSheetWebhookUrl;
-        let sheetMsg = '';
-        if (gasUrl) {
-          try {
-            const sheetRes = await GoogleSheetsService.clearSpecialTasksHistory(gasUrl);
-            sheetMsg = sheetRes.isSuccess ? ' Google Sheet berhasil dikosongkan.' : ` (${sheetRes.message})`;
-          } catch (gasErr: any) {
-            console.warn('GAS Clear notice:', gasErr);
-            sheetMsg = ' (Sinkron Google Sheet dapat diulang nanti).';
-          }
-        }
-
-        setToastMessage(`Seluruh riwayat tugas khusus (${totalCount} tugas) berhasil dihapus.${sheetMsg}`);
+        setToastMessage(`Seluruh riwayat tugas khusus (${totalCount} tugas) berhasil dihapus dari Supabase.`);
       } else {
-        // Delete filtered tasks only
         const filteredIds = new Set(filteredHistoryTasks.map((t) => t.id));
         const remaining = specialTasks.filter((t) => !filteredIds.has(t.id));
-
-        // 1. Update system state
         onUpdateTasks(remaining);
-
-        // 2. LocalStorage
-        storage.saveSpecialTasks(remaining);
-
-        // 3. Firebase Firestore
-        await cloudSync.saveSpecialTasks(remaining);
-
-        setToastMessage(`Sebanyak ${filteredHistoryTasks.length} tugas khusus hasil filter berhasil dihapus.`);
+        setToastMessage(`Sebanyak ${filteredHistoryTasks.length} tugas khusus hasil filter berhasil dihapus dari Supabase.`);
       }
       setShowClearAllModal(false);
     } catch (err: any) {
@@ -150,52 +114,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
       setToastMessage('Terjadi kendala saat menghapus riwayat tugas khusus.');
     } finally {
       setIsClearingAll(false);
-    }
-  };
-
-  // State sinkronisasi Google Sheets
-  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
-
-  const handleSyncToGoogleSheets = async (customTasks?: SpecialTask[], syncAllMonths: boolean = true) => {
-    const effectiveSettings = settings || storage.getSettings();
-    const gasUrl = effectiveSettings?.googleSheetWebhookUrl;
-    if (!gasUrl) {
-      setToastMessage('URL Webhook Google Apps Script belum dikonfigurasi. Atur di menu Sinkronisasi.');
-      return;
-    }
-    setIsSyncingSheets(true);
-    try {
-      const tasksToSend = customTasks || specialTasks;
-      const res = await GoogleSheetsService.syncSpecialTasksToGoogleSheets(
-        gasUrl,
-        tasksToSend,
-        employees,
-        syncAllMonths ? 'all' : selectedDate.substring(0, 7),
-        syncAllMonths
-      );
-      if (res.isSuccess) {
-        setToastMessage(res.message);
-      } else {
-        setToastMessage(res.message);
-      }
-    } catch (err: any) {
-      setToastMessage('Gagal sinkronisasi Google Sheets: ' + (err?.message || err));
-    } finally {
-      setIsSyncingSheets(false);
-    }
-  };
-
-  // Helper auto-sync di background setelah user mengubah penugasan (multi-bulan utuh)
-  const triggerBackgroundSync = (updatedTasks: SpecialTask[]) => {
-    const effectiveSettings = settings || storage.getSettings();
-    if (effectiveSettings?.googleSheetWebhookUrl) {
-      GoogleSheetsService.syncSpecialTasksToGoogleSheets(
-        effectiveSettings.googleSheetWebhookUrl,
-        updatedTasks,
-        employees,
-        'all',
-        true
-      ).catch((e) => console.warn('[GoogleSheetsSync] Background task sync notice:', e));
     }
   };
 
@@ -407,7 +325,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
       // Remove this task
       const updated = specialTasks.filter((t) => t.id !== existingTask.id);
       onUpdateTasks(updated);
-      triggerBackgroundSync(updated);
       setToastMessage(
         `Tugas ${def.name} dihapus dari ${nurse?.name || 'perawat'} (Shift ${shift.toUpperCase()}).`
       );
@@ -445,7 +362,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
       };
       const nextTasks = [...baseTasks, newTask];
       onUpdateTasks(nextTasks);
-      triggerBackgroundSync(nextTasks);
 
       if (category === 'pj_shift' && prevPjName) {
         setToastMessage(
@@ -503,9 +419,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
     const nextTasks = [newTask, ...specialTasks];
     onUpdateTasks(nextTasks);
-    storage.saveSpecialTasks(nextTasks);
-    cloudSync.saveSpecialTasks(nextTasks).catch((err) => console.warn('[CloudSync] saveSpecialTasks notice:', err));
-    triggerBackgroundSync(nextTasks);
     setToastMessage(`Tugas CITO Hari Minggu (On-Call) berhasil ditugaskan ke ${nurse?.name || 'perawat'}.`);
     setSundayCitoNurseId('');
     setSundayCitoNote('');
@@ -528,7 +441,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
     if (!nurseId) {
       onUpdateTasks(baseTasks);
-      triggerBackgroundSync(baseTasks);
       setToastMessage(`PJ Shift ${shift.toUpperCase()} dikosongkan.`);
       return;
     }
@@ -550,7 +462,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
     const nextTasks = [...baseTasks, newTask];
     onUpdateTasks(nextTasks);
-    triggerBackgroundSync(nextTasks);
     setToastMessage(`PJ Shift ${shift.toUpperCase()} berhasil ditugaskan ke ${nurse?.name || 'perawat'}.`);
   };
 
@@ -611,7 +522,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
     const allTemplateTasks = [...updatedTasks, ...newTasks];
     onUpdateTasks(allTemplateTasks);
-    triggerBackgroundSync(allTemplateTasks);
     setToastMessage(`Template tugas Shift ${shift.toUpperCase()} berhasil diterapkan (${newTasks.length} pos tugas).`);
   };
 
@@ -628,9 +538,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
         )
     );
     onUpdateTasks(updated);
-    storage.saveSpecialTasks(updated);
-    cloudSync.saveSpecialTasks(updated).catch((e) => console.warn('[CloudSync] saveSpecialTasks notice:', e));
-    triggerBackgroundSync(updated);
     setToastMessage(`Semua tugas khusus untuk ${nurse?.name || 'perawat'} pada Shift ${shift.toUpperCase()} telah dihapus.`);
   };
 
@@ -650,13 +557,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
     );
 
     onUpdateTasks(updated);
-    storage.saveSpecialTasks(updated);
-    triggerBackgroundSync(updated);
-    try {
-      await cloudSync.deleteSpecialTask(deleteModalTask.id);
-    } catch (e) {
-      console.warn('[CloudSync] deleteSpecialTask notice:', e);
-    }
 
     const catName = SPECIAL_TASK_DEFINITIONS[deleteModalTask.category]?.name || 'Tugas Khusus';
     const empName = employees.find((e) => e.id === deleteModalTask.assignedToId)?.name || 'Staf';
@@ -681,7 +581,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
     });
 
     onUpdateTasks(updated);
-    triggerBackgroundSync(updated);
     setCompleteModal(null);
     setCompletionNote('');
     setToastMessage(`Tugas "${completeModal.title}" telah ditandai selesai.`);
@@ -739,7 +638,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
     const allCreatedTasks = [...createdTasks, ...baseTasks];
     onUpdateTasks(allCreatedTasks);
-    triggerBackgroundSync(allCreatedTasks);
     setShowCreateModal(false);
     setToastMessage(`${createdTasks.length} tugas khusus berhasil ditambahkan untuk ${emp.name}.`);
     setTaskForm({
@@ -856,26 +754,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
             </button>
           </div>
 
-          {/* Tombol Kirim ke Google Sheet */}
-          <button
-            type="button"
-            onClick={() => handleSyncToGoogleSheets(undefined, true)}
-            disabled={isSyncingSheets}
-            className={`w-full sm:w-auto px-3.5 py-2 rounded-xl font-bold text-xs shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 min-h-[36px] ${
-              isSyncingSheets
-                ? 'bg-emerald-700 text-white opacity-80 cursor-wait'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-            }`}
-            title="Kirim seluruh data tugas khusus (semua bulan: September, Oktober, dst.) ke tab 'Tugas Khusus' Google Sheets"
-          >
-            {isSyncingSheets ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-            ) : (
-              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{isSyncingSheets ? 'Mengirim ke Sheets...' : `Kirim ke Google Sheet (${specialTasks.length} Tugas)`}</span>
-          </button>
-
           {canManage && isSunday && (
             <button
               onClick={() => {
@@ -990,7 +868,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                 </span>
               </h4>
               <p className="text-xs text-purple-900/80 mt-0.5 leading-relaxed">
-                Tugas khusus bulan selanjutnya telah tersimpan di sistem. Klik tombol di kanan untuk langsung melihat atau menyinkronkan seluruhnya ke tab <strong>"Tugas Khusus"</strong> Google Sheets.
+                Tugas khusus bulan selanjutnya telah tersimpan di database Supabase. Klik tombol di kanan untuk langsung meninjau tugas bulan berikutnya.
               </p>
             </div>
           </div>
@@ -1007,19 +885,6 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
               className="px-3 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs shadow-xs transition cursor-pointer"
             >
               Lihat Tugas Bulan Depan
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSyncToGoogleSheets(undefined, true)}
-              disabled={isSyncingSheets}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition flex items-center space-x-1 cursor-pointer"
-            >
-              {isSyncingSheets ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-              )}
-              <span>Kirim Semua Bulan ke Sheets</span>
             </button>
           </div>
         </div>
@@ -1889,7 +1754,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                     setShowClearAllModal(true);
                   }}
                   className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition flex items-center space-x-1.5 shadow-2xs cursor-pointer active:scale-95"
-                  title="Hapus riwayat tugas khusus di sistem dan Google Sheet"
+                  title="Hapus riwayat tugas khusus dari database Supabase"
                 >
                   <Trash2 className="w-3.5 h-3.5 text-rose-600" />
                   <span>Hapus Semua Riwayat</span>
@@ -2377,7 +2242,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                     <div>
                       <div>Hapus Seluruh Riwayat Sistem ({specialTasks.length} tugas)</div>
                       <div className="text-[11px] font-normal text-slate-500 mt-0.5">
-                        Mengosongkan semua data riwayat tugas khusus di database &amp; Google Sheet.
+                        Mengosongkan semua data riwayat tugas khusus di database Supabase.
                       </div>
                     </div>
                   </label>
@@ -2392,13 +2257,10 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
             <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 my-4 text-xs text-rose-800 space-y-1">
               <div className="font-bold flex items-center space-x-1.5 text-rose-900">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
-                <span>Pembersihan Database &amp; Cloud:</span>
+                <span>Pembersihan Database Supabase:</span>
               </div>
               <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-700 pl-1 leading-relaxed">
-                <li>Data yang dihapus akan langsung dibersihkan dari penyimpanan lokal dan database cloud Firestore.</li>
-                {clearScope === 'all' && (
-                  <li>Tab <strong>"Jadwal Tugas Khusus"</strong> di Google Sheet yang terhubung akan dikosongkan.</li>
-                )}
+                <li>Data yang dihapus akan langsung dibersihkan dari database cloud Supabase PostgreSQL.</li>
               </ul>
             </div>
             <div className="flex items-center space-x-2 pt-2">

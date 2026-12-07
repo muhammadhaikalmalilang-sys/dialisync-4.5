@@ -14,37 +14,21 @@ import {
   getNurseScheduleGroupInfo,
   getDoctorNickname
 } from '../utils/scheduler';
-import { storage, isInvalidNurseAccount, isRecapOrSummaryIdentifier } from '../utils/storage';
-import { cloudSync } from '../services/cloudSync';
-import { 
-  prepareSyncPayload, 
-  pushToGoogleSheets, 
-  pullFromGoogleSheets, 
-  applyPulledDataToApp 
-} from '../utils/googleSheetsSyncHelper';
+import { isInvalidNurseAccount, isRecapOrSummaryIdentifier } from '../utils/bedValidation';
 import { 
   Users, 
   UserPlus, 
   Shield, 
-  UserCheck, 
   Stethoscope, 
   Activity, 
   Edit3, 
   Trash2, 
-  KeyRound, 
   Search, 
   X, 
   Check, 
-  Lock, 
   Phone, 
-  Mail, 
-  FileText,
   AlertCircle,
-  RefreshCw,
-  UploadCloud,
-  DownloadCloud,
-  CheckCircle2,
-  Sparkles
+  CheckCircle2
 } from 'lucide-react';
 
 interface EmployeeManagementViewProps {
@@ -91,15 +75,8 @@ export function normalizeEmployeeRole(role?: string, specialization?: string): U
 export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
   currentUser,
   employees,
-  schedules,
-  machines,
-  machineAssignments,
-  specialTasks,
-  settings,
   onUpdateEmployees,
   onDeleteEmployee,
-  onUpdateSchedule,
-  onUpdateSettings,
 }) => {
   const [activeTableTab, setActiveTableTab] = useState<'all' | 'admin' | 'dokter' | 'perawat'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -107,9 +84,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<UserAccount | null>(null);
-  const [resetPasswordEmp, setResetPasswordEmp] = useState<UserAccount | null>(null);
   const [deleteTargetEmp, setDeleteTargetEmp] = useState<UserAccount | null>(null);
-  const [newPassword, setNewPassword] = useState('');
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
@@ -119,115 +94,12 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
     }, 4000);
   };
 
-  const [isPushing, setIsPushing] = useState(false);
-  const [isPulling, setIsPulling] = useState(false);
-
-  const effectiveSettings: AppSettings = settings || storage.getSettings();
-  const effectiveSchedules: ShiftSchedule[] = schedules || storage.getSchedules();
-  const effectiveMachines: HDMachine[] = machines || storage.getMachines();
-  const effectiveMachineAssignments: MachineAssignment[] = machineAssignments || storage.getMachineAssignments();
-  const effectiveSpecialTasks: SpecialTask[] = specialTasks || storage.getSpecialTasks();
-
-  const handlePushToSheets = async () => {
-    if (!effectiveSettings.googleSheetWebhookUrl) {
-      showToast('URL Google Apps Script Webhook belum dikonfigurasi. Hubungi Admin atau cek Pengaturan.', 'error');
-      return;
-    }
-
-    setIsPushing(true);
-    try {
-      const now = new Date();
-      const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const payload = prepareSyncPayload(
-        effectiveSchedules,
-        employees,
-        effectiveMachines,
-        effectiveMachineAssignments,
-        currentMonthPrefix,
-        effectiveSpecialTasks
-      );
-
-      const res = await pushToGoogleSheets(effectiveSettings, payload);
-      if (res.isSuccess) {
-        showToast(res.message || 'Data staf, peran perawat, dan spesialisasi dokter berhasil dikirim ke Google Sheet!', 'success');
-        if (onUpdateSettings) {
-          onUpdateSettings({
-            ...effectiveSettings,
-            lastSyncTimestamp: Date.now(),
-            lastSyncStatus: 'Sinkronisasi Staf & Dokter ke Google Sheets Berhasil',
-          });
-        }
-      } else {
-        showToast(res.message || 'Gagal mengirim data ke Google Sheet.', 'error');
-      }
-    } catch (err: any) {
-      showToast('Gagal sinkronisasi ke Google Sheet: ' + (err?.message || err), 'error');
-    } finally {
-      setIsPushing(false);
-    }
-  };
-
-  const handlePullFromSheets = async () => {
-    const hasWebhook = Boolean(effectiveSettings?.googleSheetWebhookUrl?.trim());
-    const hasSpreadsheet = Boolean(effectiveSettings?.googleSpreadsheetIdOrUrl?.trim());
-    if (!hasWebhook && !hasSpreadsheet) {
-      showToast('URL Google Spreadsheet / Webhook belum dikonfigurasi di Pengaturan.', 'error');
-      return;
-    }
-
-    setIsPulling(true);
-    try {
-      const now = new Date();
-      const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const pullRes = await pullFromGoogleSheets(
-        effectiveSettings,
-        currentMonthPrefix,
-        employees,
-        effectiveMachines
-      );
-
-      if (pullRes.isSuccess) {
-        const { updatedSchedules, updatedEmployees } = applyPulledDataToApp(
-          pullRes.assignments || [],
-          currentMonthPrefix,
-          effectiveSchedules,
-          employees,
-          effectiveMachines,
-          effectiveMachineAssignments,
-          effectiveSpecialTasks,
-          pullRes.doctors,
-          pullRes.doctorDuties,
-          pullRes.nurses
-        );
-
-        onUpdateEmployees(updatedEmployees);
-        if (onUpdateSchedule && updatedSchedules.length > 0) {
-          onUpdateSchedule(updatedSchedules);
-        }
-        if (onUpdateSettings) {
-          onUpdateSettings({
-            ...effectiveSettings,
-            lastSyncTimestamp: Date.now(),
-            lastSyncStatus: 'Tarik Data Staf & Dokter dari Google Sheets Berhasil',
-          });
-        }
-        showToast(`Berhasil menarik data staf (${updatedEmployees.length} staf & dokter) dari Google Sheet!`, 'success');
-      } else {
-        showToast(pullRes.message || 'Gagal menarik data dari Google Sheet.', 'error');
-      }
-    } catch (err: any) {
-      showToast('Gagal menarik dari Google Sheet: ' + (err?.message || err), 'error');
-    } finally {
-      setIsPulling(false);
-    }
-  };
-
   const handleQuickChangeDoctorSpecialization = (emp: UserAccount, newSpec: string) => {
     const updated = employees.map((e) =>
       e.id === emp.id ? { ...e, specialization: newSpec } : e
     );
     onUpdateEmployees(updated);
-    showToast(`Spesialisasi ${emp.name} diubah menjadi "${newSpec}". Klik "Kirim ke Google Sheet" untuk menyelaraskan.`);
+    showToast(`Spesialisasi ${emp.name} diubah menjadi "${newSpec}" dan otomatis tersimpan ke Supabase.`);
   };
 
   const handleQuickChangeNurseRole = (emp: UserAccount, newRole: UserRole) => {
@@ -245,7 +117,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
       e.id === emp.id ? updatedEmp : e
     );
     onUpdateEmployees(updated);
-    cloudSync.saveSingleEmployee(updatedEmp).catch(() => {});
     const roleLabel = newRole === 'kepala_ruangan' ? 'Kepala Ruang' : (newRole === 'pj_shift' || (newRole as string) === 'katim') ? 'KATIM' : 'Perawat Pelaksana';
     showToast(`Peran ${emp.name} diubah menjadi "${roleLabel}".`);
   };
@@ -404,7 +275,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         ...(effectiveNickname ? { nickname: effectiveNickname } : {}),
         gender: (form.gender as 'L' | 'P') || getEmployeeGender({ name: form.name, nip: form.nip || '', id: editingEmployee.id } as any),
         username: usernameClean,
-        password: form.password && form.password.trim() ? form.password.trim() : editingEmployee.password,
+        password: form.password && form.password.trim() ? form.password.trim() : '',
         role: targetRole,
         nip: (form.nip || '').trim(),
         phone: (form.phone || '').trim(),
@@ -420,16 +291,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         emp.id === editingEmployee.id ? updatedEmp : emp
       );
 
-      // 1. Simpan ke state & storage lokal terlebih dahulu
+      // Simpan ke state aplikasi dan langsung tersinkron ke Supabase
       onUpdateEmployees(updated);
-
-      // 2. Simpan langsung ke Firestore dokumen perorangan agar tidak tertimpa snapshot lama
-      cloudSync.saveSingleEmployee(updatedEmp).catch((err) => console.warn('[CloudSync] saveSingleEmployee:', err));
-
-      // 3. Sinkronkan sesi jika yang diedit adalah akun yang sedang login
-      if (editingEmployee.id === currentUser.id) {
-        storage.setCurrentUser(updatedEmp);
-      }
 
       setEditingEmployee(null);
       setShowAddModal(false);
@@ -437,11 +300,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
       showToast(`Data akun ${updatedEmp.name} berhasil disimpan. Jabatan aktif: ${roleName}.`);
     } else {
       // Add new
-      if (!form.password) {
-        setFormError('Kata sandi awal wajib ditentukan untuk akun baru.');
-        return;
-      }
-
       const dup = employees.find((e) => e.username.toLowerCase() === usernameClean);
       if (dup) {
         setFormError('Username tersebut sudah terdaftar.');
@@ -460,7 +318,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         ...(effectiveNickname ? { nickname: effectiveNickname } : {}),
         gender: (form.gender as 'L' | 'P') || getEmployeeGender({ name: form.name, nip: form.nip || '', id: '' } as any),
         username: usernameClean,
-        password: form.password.trim(),
+        password: '',
         role: form.role as UserRole,
         nip: (form.nip || '').trim() || `NIP-${Date.now().toString().substring(7)}`,
         phone: (form.phone || '').trim(),
@@ -489,22 +347,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
       status: 'aktif',
       specialization: '',
     });
-  };
-
-  // Handle Reset Password
-  const handleExecuteResetPassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetPasswordEmp || !newPassword) return;
-
-    const updated = employees.map((emp) =>
-      emp.id === resetPasswordEmp.id ? { ...emp, password: newPassword } : emp
-    );
-
-    onUpdateEmployees(updated);
-    const targetName = resetPasswordEmp.name;
-    setResetPasswordEmp(null);
-    setNewPassword('');
-    showToast(`Kata sandi akun ${targetName} berhasil diperbarui.`);
   };
 
   // Handle Toggle Active/Inactive
@@ -583,28 +425,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Two-Way Google Sheet Sync: Pull */}
-          <button
-            onClick={handlePullFromSheets}
-            disabled={isPulling || isPushing}
-            className="h-9 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold shadow-xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer disabled:opacity-50"
-            title="Tarik data staf, peran perawat, dan spesialisasi dokter terbaru dari Google Sheet"
-          >
-            <DownloadCloud className={`w-3.5 h-3.5 shrink-0 ${isPulling ? 'animate-bounce text-emerald-600' : 'text-emerald-700'}`} />
-            <span>{isPulling ? 'Menarik...' : 'Tarik dari Sheet'}</span>
-          </button>
-
-          {/* Two-Way Google Sheet Sync: Push */}
-          <button
-            onClick={handlePushToSheets}
-            disabled={isPulling || isPushing}
-            className="h-9 px-3 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-xl text-xs font-bold shadow-xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer disabled:opacity-50"
-            title="Kirim pembaruan peran perawat, tugas dokter, dan spesialisasi ke Google Sheet"
-          >
-            <UploadCloud className={`w-3.5 h-3.5 shrink-0 ${isPushing ? 'animate-bounce text-teal-600' : 'text-teal-700'}`} />
-            <span>{isPushing ? 'Mengirim...' : 'Kirim ke Sheet'}</span>
-          </button>
-
           <button
             onClick={() => {
               setEditingEmployee(null);
@@ -814,8 +634,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                             @{emp.username}
                           </td>
                           <td className="p-3 font-mono text-slate-600">
-                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200">
-                              {emp.password}
+                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200 tracking-wider">
+                              ••••••••
                             </span>
                           </td>
                           <td className="p-3">
@@ -843,16 +663,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end space-x-1">
-                              <button
-                                onClick={() => {
-                                  setResetPasswordEmp(emp);
-                                  setNewPassword('');
-                                }}
-                                className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
-                                title="Reset Password"
-                              >
-                                <KeyRound className="w-3.5 h-3.5" />
-                              </button>
                               <button
                                 onClick={() => {
                                   setEditingEmployee(emp);
@@ -978,8 +788,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                             @{emp.username}
                           </td>
                           <td className="p-3 font-mono text-slate-600">
-                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200">
-                              {emp.password}
+                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200 tracking-wider">
+                              ••••••••
                             </span>
                           </td>
                           <td className="p-3">
@@ -1031,16 +841,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end space-x-1">
-                              <button
-                                onClick={() => {
-                                  setResetPasswordEmp(emp);
-                                  setNewPassword('');
-                                }}
-                                className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
-                                title="Reset Password"
-                              >
-                                <KeyRound className="w-3.5 h-3.5" />
-                              </button>
                               <button
                                 onClick={() => {
                                   setEditingEmployee(emp);
@@ -1181,8 +981,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                             @{emp.username}
                           </td>
                           <td className="p-3 font-mono text-slate-600">
-                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200">
-                              {emp.password}
+                            <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] border border-slate-200 tracking-wider">
+                              ••••••••
                             </span>
                           </td>
                           <td className="p-3">
@@ -1251,16 +1051,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end space-x-1">
-                              <button
-                                onClick={() => {
-                                  setResetPasswordEmp(emp);
-                                  setNewPassword('');
-                                }}
-                                className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
-                                title="Reset Password Karyawan"
-                              >
-                                <KeyRound className="w-3.5 h-3.5" />
-                              </button>
                               <button
                                 onClick={() => {
                                   const effectiveRole = normalizeEmployeeRole(emp.role, emp.specialization);
@@ -1437,7 +1227,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     </select>
                   </div>
 
-                  {/* DEDIKASI SPESIALISASI & TUGAS JAGA DOKTER (SINKRON 2-ARAH GOOGLE SHEETS) */}
+                  {/* DEDIKASI SPESIALISASI & TUGAS JAGA DOKTER (TERSIMPAN KE SUPABASE) */}
                   {form.role === 'dokter' && (
                     <div className="sm:col-span-2 p-3.5 bg-blue-50/80 border border-blue-200 rounded-xl space-y-2.5">
                       <div className="flex items-center justify-between">
@@ -1446,8 +1236,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                           <span>Spesialisasi &amp; Tugas Jaga Dokter <span className="text-rose-500">*</span></span>
                         </label>
                         <span className="text-[10px] text-blue-700 font-bold bg-blue-100 px-2 py-0.5 rounded-full border border-blue-200 flex items-center gap-1">
-                          <Sparkles className="w-3 h-3 text-blue-600" />
-                          Sinkron 2-Arah Google Sheet
+                          <CheckCircle2 className="w-3 h-3 text-blue-600" />
+                          Tersimpan Otomatis di Supabase
                         </span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1511,7 +1301,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     </div>
                   )}
 
-                  {/* DEDIKASI TUGAS & KEMAHIRAN PERAWAT (SINKRON 2-ARAH GOOGLE SHEETS) */}
+                  {/* DEDIKASI TUGAS & KEMAHIRAN PERAWAT (TERSIMPAN KE SUPABASE) */}
                   {(form.role === 'perawat' || form.role === 'pj_shift' || form.role === 'kepala_ruangan') && (
                     <div className="sm:col-span-2 p-3.5 bg-teal-50/80 border border-teal-200 rounded-xl space-y-2.5">
                       <div className="flex items-center justify-between">
@@ -1520,8 +1310,8 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                           <span>Pengaturan Peran &amp; Tugas Khusus Pokok</span>
                         </label>
                         <span className="text-[10px] text-teal-700 font-bold bg-teal-100 px-2 py-0.5 rounded-full border border-teal-200 flex items-center gap-1">
-                          <Sparkles className="w-3 h-3 text-teal-600" />
-                          Sinkron 2-Arah Google Sheet
+                          <CheckCircle2 className="w-3 h-3 text-teal-600" />
+                          Tersimpan Otomatis di Supabase
                         </span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1608,27 +1398,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     </div>
                   </div>
 
-                  {/* 8. Kata Sandi */}
-                  <div>
-                    <label className="block font-bold text-slate-800 mb-1 flex items-center justify-between">
-                      <span>
-                        8. {editingEmployee ? 'Ubah Kata Sandi (Password)' : 'Kata Sandi Awal (Password)'}{' '}
-                        {!editingEmployee && <span className="text-rose-500">*</span>}
-                      </span>
-                      {editingEmployee && (
-                        <span className="text-[10px] text-slate-400">Kosongkan jika tetap</span>
-                      )}
-                    </label>
-                    <input
-                      type="text"
-                      required={!editingEmployee}
-                      value={form.password || ''}
-                      onChange={(e) => setForm({ ...form, password: e.target.value })}
-                      placeholder={editingEmployee ? 'Ketik kata sandi baru untuk mengganti...' : 'Minimal 6 karakter'}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-teal-500 text-slate-900 bg-white"
-                    />
-                  </div>
-
                   {/* Informasi Tambahan (Opsional) */}
                   <div className="sm:col-span-2 pt-2 border-t border-slate-100">
                     <p className="text-[11px] font-bold text-slate-700 mb-2">Informasi Tambahan (Opsional)</p>
@@ -1706,62 +1475,6 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
                     <span>{editingEmployee ? 'Simpan Perubahan Akun' : 'Simpan Akun Baru'}</span>
                   </button>
                 </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Reset Password Modal */}
-      {resetPasswordEmp && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 text-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <KeyRound className="w-4 h-4 text-amber-600" />
-                <span>Reset Kata Sandi Karyawan</span>
-              </h3>
-              <button
-                onClick={() => setResetPasswordEmp(null)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleExecuteResetPassword} className="mt-3 space-y-3">
-              <p className="text-slate-600">
-                Atur kata sandi baru untuk akun <strong>{resetPasswordEmp.name}</strong> (@{resetPasswordEmp.username}):
-              </p>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Kata Sandi Baru:
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi baru..."
-                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-mono"
-                />
-              </div>
-
-              <div className="mt-5 flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setResetPasswordEmp(null)}
-                  className="px-3.5 py-1.5 font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition shadow-xs"
-                >
-                  Perbarui Kata Sandi
-                </button>
               </div>
             </form>
           </div>

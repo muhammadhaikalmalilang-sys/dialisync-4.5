@@ -6,13 +6,10 @@ export const INITIAL_SETTINGS: AppSettings = {
   roomName: "Ruang Dialisis Gedung Timur Lt.3",
   headNurseName: "TWIS FERTILIANTI PW",
   headNursePhone: "081234567801",
-  googleSheetWebhookUrl: "https://script.google.com/macros/s/AKfycbxyyhKfy6p49o0qeQoXrvVpxmQDnEDLWdvO-_UfIxsQ_jI-4d9_60FPtNMrfblJseBT7Q/exec",
-  googleSpreadsheetIdOrUrl: "https://docs.google.com/spreadsheets/d/1dbMVmdGGQEKrPfzcFtAaTyaYfC6BuPVCZLGJROVNK7k/edit",
-  autoSyncGoogleSheets: false,
   minNursesPerShift: 8,
   maxConsecutiveWorkDays: 5,
   lastSyncTimestamp: 0,
-  lastSyncStatus: "Belum pernah disinkronkan"
+  lastSyncStatus: "Terhubung ke Supabase"
 };
 
 export const INITIAL_DOCTORS: Doctor[] = [

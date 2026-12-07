@@ -22,7 +22,7 @@ import {
   getActiveDoctors,
   getDoctorScheduleForDate
 } from '../utils/scheduler';
-import { isInvalidNurseAccount } from '../utils/storage';
+import { isInvalidNurseAccount } from '../utils/bedValidation';
 import { EmployeeWhatsAppModal } from './EmployeeWhatsAppModal';
 import { 
   Calendar, 

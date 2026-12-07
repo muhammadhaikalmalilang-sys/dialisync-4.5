@@ -399,15 +399,14 @@ export const SHIFT_TYPE_INFO: Record<string, { code: string; label: string; time
   pagi_siang: { code: 'P+S', label: 'Pagi & Siang (2 Shif)', timeRange: '07.00 - 20.30 WIB', isWorkShift: true, badgeClass: 'bg-indigo-600 text-white', textClass: 'text-indigo-800', bgClass: 'bg-indigo-50 border-indigo-200' },
 };
 
+export type SyncStatus = 'connecting' | 'connected' | 'syncing' | 'unconfigured' | 'error';
+
 export interface AppSettings {
   id: number;
   hospitalName: string;
   roomName: string;
   headNurseName: string;
   headNursePhone: string;
-  googleSheetWebhookUrl: string;
-  googleSpreadsheetIdOrUrl: string;
-  autoSyncGoogleSheets: boolean;
   minNursesPerShift: number;
   maxConsecutiveWorkDays: number;
   lastSyncTimestamp?: number;

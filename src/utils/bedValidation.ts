@@ -207,15 +207,6 @@ export function getPurgedBedEmployeeIds(rawEmployees?: any[]): Set<string> {
   let empsToCheck: any[] = [];
   if (Array.isArray(rawEmployees) && rawEmployees.length > 0) {
     empsToCheck = rawEmployees;
-  } else if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      const data = localStorage.getItem('hd_shift_employees');
-      if (data) {
-        empsToCheck = JSON.parse(data);
-      }
-    } catch {
-      // ignore
-    }
   }
 
   if (Array.isArray(empsToCheck)) {

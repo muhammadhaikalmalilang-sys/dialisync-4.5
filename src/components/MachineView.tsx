@@ -20,8 +20,6 @@ import {
   getTodayDateString,
   normalizeMachineCode,
 } from '../utils/scheduler';
-import { storage } from '../utils/storage';
-import { cloudSync } from '../services/cloudSync';
 import { 
   Layers, 
   Plus, 
@@ -89,7 +87,7 @@ export const MachineView: React.FC<MachineViewProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'plotting' | 'inventory'>('plotting');
 
   // Zones setup - deduplicate by name, remove empty bays/areas without machines, and sort by order
-  const rawZones: MachineZoneConfig[] = propZones && propZones.length > 0 ? propZones : storage.getZones();
+  const rawZones: MachineZoneConfig[] = propZones && propZones.length > 0 ? propZones : DEFAULT_ZONES;
   const seenZoneNames = new Set<string>();
   const sortedZones: MachineZoneConfig[] = rawZones
     .filter((z) => {
@@ -109,7 +107,6 @@ export const MachineView: React.FC<MachineViewProps> = ({
   // Otomatis sinkronkan penghapusan zona/bay tanpa mesin
   useEffect(() => {
     if (machines.length > 0 && rawZones.length > sortedZones.length) {
-      storage.saveZones(sortedZones);
       if (onUpdateZones) onUpdateZones(sortedZones);
     }
   }, [machines.length, rawZones.length, sortedZones.length]);
@@ -239,11 +236,9 @@ export const MachineView: React.FC<MachineViewProps> = ({
 
   const handleApplySketchLayout = () => {
     onUpdateMachines(HOSPITAL_LAYOUT_40_MACHINES);
-    storage.saveMachines(HOSPITAL_LAYOUT_40_MACHINES);
     if (onUpdateZones) {
       onUpdateZones(DEFAULT_ZONES);
     }
-    storage.saveZones(DEFAULT_ZONES);
     showToast('Berhasil memuat 40 mesin hemodialisa sesuai denah ruangan rumah sakit (Area A s/d F & Ruang Isolasi)!', 'success');
   };
 
@@ -441,19 +436,12 @@ export const MachineView: React.FC<MachineViewProps> = ({
 
       const newAssignments = [...others, updatedRecord];
       onUpdateAssignments(newAssignments);
-      storage.saveMachineAssignments(newAssignments);
-      cloudSync.saveSingleAssignment(updatedRecord).catch(() => {});
 
       showToast(`Mesin ${machCode} dinonaktifkan pada shift ${selectedShift === 'pagi' ? 'Pagi' : 'Siang'} (${reason || 'Tidak digunakan'}).`, 'success');
     } else {
       // Turning ON: Remove OFF status cleanly
       const newAssignments = others;
       onUpdateAssignments(newAssignments);
-      storage.saveMachineAssignments(newAssignments);
-      cloudSync.deleteMachineAssignment(assignmentId).catch(() => {});
-      if (machCode !== actualMachId) {
-        cloudSync.deleteMachineAssignment(`${selectedDate}_${selectedShift}_${machCode}`).catch(() => {});
-      }
 
       showToast(`Mesin ${machCode} dihidupkan kembali untuk shift ${selectedShift === 'pagi' ? 'Pagi' : 'Siang'}.`, 'success');
     }
@@ -510,22 +498,12 @@ export const MachineView: React.FC<MachineViewProps> = ({
 
       const newAssignments = [...remaining, ...newOffRecords];
       onUpdateAssignments(newAssignments);
-      storage.saveMachineAssignments(newAssignments);
-      cloudSync.saveMachineAssignments(newAssignments).catch(() => {});
 
       showToast(`Semua ${targetMachines.length} mesin di ${areaName} berhasil dimatikan untuk shift ${selectedShift === 'pagi' ? 'Pagi' : 'Siang'}.`, 'success');
     } else {
       // Turning ON all machines in the area: remove all OFF records
       const newAssignments = remaining;
       onUpdateAssignments(newAssignments);
-      storage.saveMachineAssignments(newAssignments);
-
-      targetMachines.forEach((m) => {
-        cloudSync.deleteMachineAssignment(`${selectedDate}_${selectedShift}_${m.id}`).catch(() => {});
-        if (m.code !== m.id) {
-          cloudSync.deleteMachineAssignment(`${selectedDate}_${selectedShift}_${m.code}`).catch(() => {});
-        }
-      });
 
       showToast(`Semua ${targetMachines.length} mesin di ${areaName} berhasil dihidupkan kembali untuk shift ${selectedShift === 'pagi' ? 'Pagi' : 'Siang'}.`, 'success');
     }
@@ -610,11 +588,6 @@ export const MachineView: React.FC<MachineViewProps> = ({
     if (!editingAssignment.isOff && !editingAssignment.nurseId && !editingAssignment.patientName) {
       // Cleared assignment / idle active machine
       onUpdateAssignments(others);
-      storage.saveMachineAssignments(others);
-      cloudSync.deleteMachineAssignment(assignmentId).catch(() => {});
-      if (machCode !== actualMachId) {
-        cloudSync.deleteMachineAssignment(`${selectedDate}_${selectedShift}_${machCode}`).catch(() => {});
-      }
       showToast(`Plotting mesin ${machCode} direset menjadi kosong (aktif).`, 'success');
       setEditingAssignment(null);
       return;
@@ -636,8 +609,6 @@ export const MachineView: React.FC<MachineViewProps> = ({
 
     const newAssignments = [...others, newRecord];
     onUpdateAssignments(newAssignments);
-    storage.saveMachineAssignments(newAssignments);
-    cloudSync.saveSingleAssignment(newRecord).catch(() => {});
 
     if (editingAssignment.isOff) {
       showToast(`Mesin ${machCode} dinonaktifkan pada shift ${selectedShift === 'pagi' ? 'Pagi' : 'Siang'} (${newRecord.offReason}).`, 'success');
@@ -787,7 +758,6 @@ export const MachineView: React.FC<MachineViewProps> = ({
       showToast(`Zona baru "${trimmedName}" berhasil ditambahkan.`);
     }
 
-    storage.saveZones(updatedZones);
     if (onUpdateZones) onUpdateZones(updatedZones);
 
     setShowZoneConfigModal(false);
@@ -807,7 +777,6 @@ export const MachineView: React.FC<MachineViewProps> = ({
       m.zone === zoneToDelete.name ? { ...m, zone: fallbackZone } : m
     );
 
-    storage.saveZones(remainingZones);
     if (onUpdateZones) onUpdateZones(remainingZones);
     onUpdateMachines(updatedMachines);
 
@@ -826,13 +795,11 @@ export const MachineView: React.FC<MachineViewProps> = ({
     reordered[targetIndex] = temp;
 
     const updated = reordered.map((z, idx) => ({ ...z, order: idx + 1 }));
-    storage.saveZones(updated);
     if (onUpdateZones) onUpdateZones(updated);
     showToast(`Urutan "${temp.name}" berhasil diubah.`);
   };
 
   const handleResetDefaultZones = () => {
-    storage.saveZones(DEFAULT_ZONES);
     if (onUpdateZones) onUpdateZones(DEFAULT_ZONES);
     showToast('Zona berhasil dikembalikan ke 7 zona standar rumah sakit.');
   };
@@ -1464,12 +1431,7 @@ export const MachineView: React.FC<MachineViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (window.confirm('Sinkronkan dan rapikan seluruh Master Data Mesin sesuai Sketsa/Denah Ruangan Rumah Sakit (40 Mesin Lengkap Area A-F + Ruang Isolasi)?')) {
-                        onUpdateMachines(HOSPITAL_LAYOUT_40_MACHINES);
-                        storage.saveMachines(HOSPITAL_LAYOUT_40_MACHINES);
-                        storage.saveZones(DEFAULT_ZONES);
-                        onUpdateZones?.(DEFAULT_ZONES);
-                      }
+                      handleApplySketchLayout();
                     }}
                     className="px-3 py-2 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer backdrop-blur-xs border border-white/20 shadow-2xs"
                     title="Sinkronkan master data mesin secara otomatis sesuai denah sketsa RS 40 mesin"
