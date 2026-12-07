@@ -357,18 +357,23 @@ export default function App() {
                 <Database className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold">
-                    {health?.permissionError
-                      ? 'Izin Akses Tabel Supabase (service_role) Belum Aktif'
-                      : health?.authError
-                        ? 'Konfigurasi Kunci Supabase Perlu Diperiksa'
-                        : !health?.supabaseConfigured
-                          ? 'Menunggu Konfigurasi SUPABASE_SERVICE_ROLE_KEY'
-                          : 'Tabel Database Supabase Belum Siap'}
+                    {!health
+                      ? 'Server API (/api/health) Gagal Merespons'
+                      : health.permissionError
+                        ? 'Izin Akses Tabel Supabase (service_role) Belum Aktif'
+                        : health.authError
+                          ? 'Konfigurasi Kunci Supabase Perlu Diperiksa'
+                          : !health.supabaseConfigured
+                            ? 'Menunggu Konfigurasi SUPABASE_SERVICE_ROLE_KEY'
+                            : 'Tabel Database Supabase Belum Siap'}
                   </div>
                   <div className="text-amber-800 mt-0.5 leading-relaxed">
-                    {bootstrapError ||
-                      health?.schemaError ||
-                      'Atur SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY di Secrets, serta jalankan supabase/schema.sql di Supabase SQL Editor.'}
+                    {bootstrapError
+                      ? !health
+                        ? `${bootstrapError} — Periksa Logs fungsi serverless /api/index di Vercel Dashboard dan pastikan Environment Variables (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) sudah diatur lalu Redeploy.`
+                        : bootstrapError
+                      : health?.schemaError ||
+                        'Atur SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY di Environment Variables, serta jalankan supabase/schema.sql di Supabase SQL Editor.'}
                   </div>
                 </div>
               </div>
