@@ -708,19 +708,19 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Top Header Card */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+      <div className="bg-white rounded-2xl p-3.5 sm:p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
         <div>
           <div className="flex items-center space-x-2.5">
-            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 shrink-0">
-              <Zap className="w-5 h-5" />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 shrink-0">
+              <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                Penugasan Tugas Khusus Perawat HD
+              <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                Tugas Khusus Perawat HD
               </h1>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              <p className="hidden sm:block text-xs text-slate-500 mt-1 leading-relaxed">
                 Pengelolaan tugas khusus per shif (Shif Pagi &amp; Siang terpisah): <strong>PJ Shift, BHP, Farmasi &amp; Logistik, Natrium RO,</strong> dan <strong>CITO (Alokasi Isolasi)</strong>. Staf dapat memegang 2 atau lebih tugas khusus.
               </p>
             </div>
@@ -729,10 +729,10 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
         {/* View Switchers & Action */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 self-stretch sm:self-auto">
-          <div className="bg-slate-100 p-1 rounded-xl flex items-center space-x-1">
+          <div className="bg-slate-100 p-1 rounded-xl grid grid-cols-2 sm:flex items-center gap-1">
             <button
               onClick={() => setActiveView('shifts')}
-              className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1.5 min-h-[32px] cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1.5 min-h-[34px] cursor-pointer ${
                 activeView === 'shifts'
                   ? 'bg-white text-teal-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -743,14 +743,14 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
             </button>
             <button
               onClick={() => setActiveView('history')}
-              className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1.5 min-h-[32px] cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1.5 min-h-[34px] cursor-pointer ${
                 activeView === 'history'
                   ? 'bg-white text-teal-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Filter className="w-3.5 h-3.5 shrink-0" />
-              <span>Semua Riwayat ({specialTasks.length})</span>
+              <span>Riwayat ({specialTasks.length})</span>
             </button>
           </div>
 
@@ -769,7 +769,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                 });
                 setShowCreateModal(true);
               }}
-              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 min-h-[36px] border border-slate-950"
+              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 min-h-[38px] border border-slate-950"
               title="Tugaskan perawat untuk tindakan HD CITO pada hari Minggu (Standby On-Call, tanpa jadwal shif)"
             >
               <Zap className="w-4 h-4 text-amber-400 shrink-0" />
@@ -792,7 +792,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                 });
                 setShowCreateModal(true);
               }}
-              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 min-h-[36px]"
+              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 min-h-[38px]"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Tambah Tugas Custom</span>
@@ -802,13 +802,13 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
       </div>
 
       {/* Navigasi Bulan Cepat (Multi-Bulan) */}
-      <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center space-x-2">
+      <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
             <Calendar className="w-4 h-4 text-teal-600" />
-            <span>Pilih Bulan Tugas:</span>
+            <span>Bulan Tugas:</span>
           </span>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
             {detectedTaskMonths.map((m) => {
               const isSelected = selectedDate.startsWith(m.prefix);
               return (
@@ -823,7 +823,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                       updateDate(`${m.prefix}-01`);
                     }
                   }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer shadow-2xs ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer shadow-2xs shrink-0 ${
                     isSelected
                       ? 'bg-teal-700 text-white shadow-xs'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -846,7 +846,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="hidden sm:flex items-center gap-2">
           <span className="text-[11px] text-slate-500 font-medium">
             Total {specialTasks.length} tugas di seluruh bulan
           </span>
@@ -855,19 +855,16 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
       {/* Banner Peringatan / Konfirmasi Tugas Khusus Bulan Selanjutnya (misal: Oktober) */}
       {subsequentMonthTasks.length > 0 && !selectedDate.startsWith(subsequentMonthTasks[0].date.substring(0, 7)) && (
-        <div className="bg-gradient-to-r from-purple-50 via-indigo-50 to-teal-50 border border-purple-200 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-gradient-to-r from-purple-50 via-indigo-50 to-teal-50 border border-purple-200 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start space-x-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-100 border border-purple-300 text-purple-700 flex items-center justify-center shrink-0 mt-0.5">
-              <Zap className="w-5 h-5 text-purple-600" />
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-purple-100 border border-purple-300 text-purple-700 flex items-center justify-center shrink-0 mt-0.5">
+              <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-purple-600" />
             </div>
             <div>
-              <h4 className="text-xs sm:text-sm font-bold text-purple-950 flex items-center gap-2">
-                <span>Terdeteksi {subsequentMonthTasks.length} Tugas Khusus untuk Bulan Selanjutnya</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-200 text-purple-800">
-                  Termasuk Bulan Oktober
-                </span>
+              <h4 className="text-xs sm:text-sm font-bold text-purple-950 flex items-center gap-2 flex-wrap">
+                <span>Terdeteksi {subsequentMonthTasks.length} Tugas Khusus Bulan Berikutnya</span>
               </h4>
-              <p className="text-xs text-purple-900/80 mt-0.5 leading-relaxed">
+              <p className="hidden sm:block text-xs text-purple-900/80 mt-0.5 leading-relaxed">
                 Tugas khusus bulan selanjutnya telah tersimpan di database Supabase. Klik tombol di kanan untuk langsung meninjau tugas bulan berikutnya.
               </p>
             </div>
@@ -882,7 +879,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                   updateDate(targetTask.date);
                 }
               }}
-              className="px-3 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs shadow-xs transition cursor-pointer"
+              className="w-full sm:w-auto px-3 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs shadow-xs transition cursor-pointer"
             >
               Lihat Tugas Bulan Depan
             </button>
@@ -891,52 +888,54 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
       )}
 
       {/* Tanggal Operasional Card */}
-      <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="flex items-center space-x-1 sm:space-x-1.5 bg-slate-100 px-1.5 rounded-xl border border-slate-200 h-9">
-            <button
-              onClick={handlePrevDate}
-              className="p-1 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
-              title="Hari Sebelumnya"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="flex items-center space-x-1 px-1">
-              <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-600 shrink-0" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => updateDate(e.target.value)}
-                className="px-1 py-1 text-xs font-bold text-slate-800 bg-transparent focus:outline-hidden cursor-pointer"
-              />
+      <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
+          <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
+            <div className="flex items-center justify-between sm:justify-start space-x-1 sm:space-x-1.5 bg-slate-100 px-1.5 rounded-xl border border-slate-200 h-9.5 flex-1 sm:flex-initial">
+              <button
+                onClick={handlePrevDate}
+                className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
+                title="Hari Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <div className="flex items-center space-x-1 px-1">
+                <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-600 shrink-0" />
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => updateDate(e.target.value)}
+                  className="px-1 py-1 text-xs font-bold text-slate-800 bg-transparent focus:outline-hidden cursor-pointer"
+                />
+              </div>
+              <button
+                onClick={handleNextDate}
+                className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
+                title="Hari Berikutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
+
             <button
-              onClick={handleNextDate}
-              className="p-1 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
-              title="Hari Berikutnya"
+              onClick={() => {
+                updateDate(getTodayDateString());
+              }}
+              className="px-3 h-9.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center shrink-0"
             >
-              <ChevronRight className="w-4 h-4" />
+              Hari Ini
             </button>
           </div>
 
-          <button
-            onClick={() => {
-              updateDate(getTodayDateString());
-            }}
-            className="px-3 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center shrink-0"
-          >
-            Hari Ini
-          </button>
-
-          <div className="flex flex-col ml-1">
-            <span className="text-xs sm:text-sm font-bold text-slate-900">{formattedDateLong}</span>
+          <div className="flex flex-col sm:ml-1">
+            <span className="hidden sm:inline text-sm font-bold text-slate-900">{formattedDateLong}</span>
             {isSunday ? (
-              <span className="text-[10px] sm:text-[11px] font-bold text-rose-600 flex items-center space-x-1">
-                <AlertTriangle className="w-3 h-3 text-rose-500" />
+              <span className="text-[11px] font-bold text-rose-600 flex items-center space-x-1">
+                <AlertTriangle className="w-3 h-3 text-rose-500 shrink-0" />
                 <span>Hari Minggu - Libur Rutin Seluruh Staf</span>
               </span>
             ) : (
-              <span className="text-[10px] sm:text-[11px] text-slate-500">
+              <span className="hidden sm:inline text-[11px] text-slate-500">
                 Operasional Unit Hemodialisa (Shif Pagi &amp; Siang)
               </span>
             )}
@@ -944,17 +943,17 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
         </div>
 
         {/* Shift Summary Badges */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-          <span className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center space-x-1.5 shadow-2xs">
+        <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+          <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] sm:text-xs font-bold flex items-center justify-center space-x-1 shadow-2xs">
             <Sun className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>Pagi: {pagiNurses.length} Staf</span>
+            <span>Pagi: {pagiNurses.length}</span>
           </span>
-          <span className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-pink-50 text-pink-800 border border-pink-200 text-xs font-bold flex items-center justify-center space-x-1.5 shadow-2xs">
+          <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-pink-50 text-pink-800 border border-pink-200 text-[11px] sm:text-xs font-bold flex items-center justify-center space-x-1 shadow-2xs">
             <Moon className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-            <span>Siang: {siangNurses.length} Staf</span>
+            <span>Siang: {siangNurses.length}</span>
           </span>
-          <span className="col-span-2 sm:col-span-1 px-3 py-1.5 rounded-xl bg-purple-50 text-purple-800 border border-purple-200 text-xs font-bold shadow-2xs text-center">
-            {tasksTodayCount} Tugas Khusus Aktif
+          <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-purple-50 text-purple-800 border border-purple-200 text-[11px] sm:text-xs font-bold shadow-2xs text-center">
+            {tasksTodayCount} Tugas
           </span>
         </div>
       </div>
@@ -1122,7 +1121,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
           )}
 
           {/* Quick Category Legend Banner */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-xs">
             <div className="flex items-center space-x-2">
               <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0" />
               <span className="font-bold text-slate-800">5 Kategori Tugas Khusus:</span>
@@ -1131,17 +1130,17 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] sm:text-[11px]">
               {(['pj_shift', 'bhp', 'farmasi_logistik', 'natrium_ro', 'cito'] as SpecialTaskCategory[]).map((cat) => {
                 const def = SPECIAL_TASK_DEFINITIONS[cat];
                 return (
                   <span
                     key={cat}
-                    className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${def.badgeBg} text-white shadow-2xs flex items-center space-x-1`}
+                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg font-bold ${def.badgeBg} text-white shadow-2xs flex items-center space-x-1`}
                   >
                     <span>{def.shortCode}</span>
-                    <span>:</span>
-                    <span>{def.name}</span>
+                    <span className="hidden sm:inline">:</span>
+                    <span className="hidden sm:inline">{def.name}</span>
                   </span>
                 );
               })}
@@ -1150,11 +1149,11 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
 
           {/* PERAWAT LIBUR / OFF HARI INI */}
           {offNurses.length > 0 && (
-            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 px-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center space-x-2 flex-wrap">
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 sm:px-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center space-x-2 flex-wrap gap-y-1.5">
                 <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-                <span className="font-bold text-slate-700">Perawat Libur / Off Hari Ini ({offNurses.length}):</span>
-                <div className="flex flex-wrap gap-1.5">
+                <span className="font-bold text-slate-700">Libur / Off ({offNurses.length}):</span>
+                <div className="flex flex-wrap gap-1">
                   {offNurses.map((n) => (
                     <span key={n.id} className="px-2 py-0.5 bg-white border border-slate-200 rounded-md text-slate-600 font-semibold text-[11px]">
                       {n.name}
@@ -1162,7 +1161,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                   ))}
                 </div>
               </div>
-              <span className="text-[10px] text-slate-500 italic">Sesuai Matrik Jadwal Bulanan</span>
+              <span className="hidden sm:inline text-[10px] text-slate-500 italic">Sesuai Matrik Jadwal Bulanan</span>
             </div>
           )}
 
@@ -1239,8 +1238,8 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                 )}
               </div>
 
-              {/* Table of Shift Pagi Nurses */}
-              <div className="p-0 overflow-x-auto">
+              {/* Mobile Card List & Desktop Table of Shift Pagi Nurses */}
+              <div className="p-0">
                 {pagiNurses.length === 0 ? (
                   <div className="text-center py-8 px-4">
                     <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-2">
@@ -1276,7 +1275,78 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                     )}
                   </div>
                 ) : (
-                  <table className="w-full text-left text-xs border-collapse">
+                  <>
+                    {/* Mobile Compact Cards (< sm) - Zero Horizontal Scroll */}
+                    <div className="sm:hidden divide-y divide-slate-100">
+                      {pagiNurses.map((nurse, idx) => {
+                        const nurseTasks = specialTasks.filter(
+                          (t) =>
+                            t.assignedToId === nurse.id &&
+                            t.date === selectedDate &&
+                            (!t.shift || t.shift === 'pagi')
+                        );
+                        const hasTasks = nurseTasks.length > 0;
+                        return (
+                          <div key={nurse.id} className={`p-3 space-y-2.5 ${hasTasks ? 'bg-emerald-50/20' : 'bg-white'}`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[11px] font-bold text-slate-400 w-4 shrink-0">{idx + 1}.</span>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-900 text-xs truncate">{nurse.name}</div>
+                                  <div className="text-[10px] text-emerald-700 font-medium">
+                                    {nurse.role === 'kepala_ruangan' ? 'Kepala Ruangan' : (nurse.role === 'pj_shift' || (nurse.role as string) === 'katim') ? 'KATIM HD' : 'Perawat HD'}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {hasTasks ? (
+                                  <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-teal-100 text-teal-800 border border-teal-200">
+                                    {nurseTasks.length} Tugas
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400 text-[10px]">Pelaksana</span>
+                                )}
+                                {canManage && hasTasks && (
+                                  <button
+                                    onClick={() => handleClearAllTasksForNurse(nurse.id, 'pagi')}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                    title="Hapus semua tugas perawat ini di Shif Pagi"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-5 gap-1">
+                              {(['pj_shift', 'bhp', 'farmasi_logistik', 'natrium_ro', 'cito'] as SpecialTaskCategory[]).map((cat) => {
+                                const def = SPECIAL_TASK_DEFINITIONS[cat];
+                                const isAssigned = nurseTasks.some((t) => t.category === cat);
+                                return (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    disabled={!canManage}
+                                    onClick={() => handleToggleTaskForNurse(nurse.id, 'pagi', cat)}
+                                    className={`min-h-[34px] px-1 py-1 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-0.5 cursor-pointer ${
+                                      isAssigned
+                                        ? `${def.badgeBg} text-white shadow-xs`
+                                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                    }`}
+                                  >
+                                    {isAssigned && <Check className="w-2.5 h-2.5 shrink-0" />}
+                                    <span className="truncate">{def.shortCode}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Table (sm+) */}
+                    <div className="hidden sm:block overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-emerald-50/60 border-b border-emerald-100 text-emerald-950 font-bold text-[11px]">
                         <th className="py-2.5 px-2.5 w-8 text-center">No</th>
@@ -1413,6 +1483,8 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                       })}
                     </tbody>
                   </table>
+                    </div>
+                  </>
                 )}
               </div>
             </div>
@@ -1488,8 +1560,8 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                 )}
               </div>
 
-              {/* Table of Shift Siang Nurses */}
-              <div className="p-0 overflow-x-auto">
+              {/* Mobile Card List & Desktop Table of Shift Siang Nurses */}
+              <div className="p-0">
                 {siangNurses.length === 0 ? (
                   <div className="text-center py-8 px-4">
                     <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center mx-auto mb-2">
@@ -1525,7 +1597,78 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                     )}
                   </div>
                 ) : (
-                  <table className="w-full text-left text-xs border-collapse">
+                  <>
+                    {/* Mobile Compact Cards (< sm) - Zero Horizontal Scroll */}
+                    <div className="sm:hidden divide-y divide-slate-100">
+                      {siangNurses.map((nurse, idx) => {
+                        const nurseTasks = specialTasks.filter(
+                          (t) =>
+                            t.assignedToId === nurse.id &&
+                            t.date === selectedDate &&
+                            (!t.shift || t.shift === 'siang')
+                        );
+                        const hasTasks = nurseTasks.length > 0;
+                        return (
+                          <div key={nurse.id} className={`p-3 space-y-2.5 ${hasTasks ? 'bg-pink-50/20' : 'bg-white'}`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[11px] font-bold text-slate-400 w-4 shrink-0">{idx + 1}.</span>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-900 text-xs truncate">{nurse.name}</div>
+                                  <div className="text-[10px] text-pink-700 font-medium">
+                                    {nurse.role === 'kepala_ruangan' ? 'Kepala Ruangan' : (nurse.role === 'pj_shift' || (nurse.role as string) === 'katim') ? 'KATIM HD' : 'Perawat HD'}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {hasTasks ? (
+                                  <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-pink-100 text-pink-800 border border-pink-200">
+                                    {nurseTasks.length} Tugas
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400 text-[10px]">Pelaksana</span>
+                                )}
+                                {canManage && hasTasks && (
+                                  <button
+                                    onClick={() => handleClearAllTasksForNurse(nurse.id, 'siang')}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                    title="Hapus semua tugas perawat ini di Shif Siang"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-5 gap-1">
+                              {(['pj_shift', 'bhp', 'farmasi_logistik', 'natrium_ro', 'cito'] as SpecialTaskCategory[]).map((cat) => {
+                                const def = SPECIAL_TASK_DEFINITIONS[cat];
+                                const isAssigned = nurseTasks.some((t) => t.category === cat);
+                                return (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    disabled={!canManage}
+                                    onClick={() => handleToggleTaskForNurse(nurse.id, 'siang', cat)}
+                                    className={`min-h-[34px] px-1 py-1 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-0.5 cursor-pointer ${
+                                      isAssigned
+                                        ? `${def.badgeBg} text-white shadow-xs`
+                                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                    }`}
+                                  >
+                                    {isAssigned && <Check className="w-2.5 h-2.5 shrink-0" />}
+                                    <span className="truncate">{def.shortCode}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Table (sm+) */}
+                    <div className="hidden sm:block overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-pink-50/60 border-b border-pink-100 text-pink-950 font-bold text-[11px]">
                         <th className="py-2.5 px-2.5 w-8 text-center">No</th>
@@ -1662,6 +1805,8 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                       })}
                     </tbody>
                   </table>
+                    </div>
+                  </>
                 )}
               </div>
             </div>
@@ -1673,8 +1818,8 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
       {activeView === 'history' && (
         <div className="space-y-4">
           {/* Filter Bar */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -1682,7 +1827,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                   placeholder="Cari tugas atau nama..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl w-48 focus:ring-2 focus:ring-teal-500"
+                  className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl w-full sm:w-48 focus:ring-2 focus:ring-teal-500 min-h-[36px]"
                 />
               </div>
 
@@ -1763,15 +1908,80 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
             </div>
           </div>
 
-          {/* Table */}
+          {/* Table & Mobile Cards */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             {filteredHistoryTasks.length === 0 ? (
               <div className="text-center py-12 text-xs text-slate-400">
                 Tidak ada data tugas khusus yang sesuai filter.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+              <>
+                {/* Mobile History Cards (< sm) */}
+                <div className="sm:hidden divide-y divide-slate-100">
+                  {filteredHistoryTasks.map((task) => {
+                    const emp = employees.find((e) => e.id === task.assignedToId);
+                    const def = SPECIAL_TASK_DEFINITIONS[task.category];
+                    const isAssignedToMe = task.assignedToId === currentUser.id;
+                    return (
+                      <div key={task.id} className="p-3.5 space-y-2 bg-white">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded font-bold text-[10px] text-white shadow-2xs ${
+                                def?.badgeBg || 'bg-slate-600'
+                              }`}
+                            >
+                              {def?.shortCode} - {def?.name}
+                            </span>
+                            <div className="font-bold text-slate-900 text-xs mt-1 truncate">
+                              {emp?.name || 'Staf HD'}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {task.date} · Shift {task.shift?.toUpperCase()}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {task.status === 'completed' ? (
+                              <span className="inline-flex items-center space-x-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-[10px] font-bold border border-emerald-200">
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Selesai</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center space-x-1 text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full text-[10px] font-bold border border-amber-200">
+                                <Clock className="w-3 h-3" />
+                                <span>Aktif</span>
+                              </span>
+                            )}
+                            {canManage && (
+                              <button
+                                onClick={() => setDeleteModalTask(task)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                title="Hapus tugas khusus ini"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {task.description && (
+                          <p className="text-[11px] text-slate-600 line-clamp-2">{task.description}</p>
+                        )}
+                        {task.status !== 'completed' && (isAssignedToMe || canManage) && (
+                          <button
+                            onClick={() => setCompleteModal(task)}
+                            className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-2xs transition"
+                          >
+                            Verifikasi Selesai
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop History Table (sm+) */}
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                       <th className="p-3">Pos Tugas</th>
@@ -1864,7 +2074,8 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>

@@ -101,6 +101,15 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
     });
   }, [selectedMonth]);
 
+  const displayShortMonthName = useMemo(() => {
+    const [y, m] = selectedMonth.split('-').map(Number);
+    if (!y || !m) return selectedMonth;
+    return new Date(y, m - 1, 1).toLocaleDateString('id-ID', {
+      month: 'short',
+      year: 'numeric',
+    });
+  }, [selectedMonth]);
+
   const currentMonthSchedulesCount = useMemo(
     () => schedules.filter((s) => s.date && s.date.startsWith(selectedMonth)).length,
     [schedules, selectedMonth]
@@ -118,11 +127,11 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
   };
 
   return (
-    <div className="w-full bg-slate-950/90 text-white border-b border-slate-800/80 backdrop-blur-md px-3 sm:px-6 lg:px-8 py-2 transition-all">
-      <div className="max-w-[1680px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+    <div className="w-full bg-slate-950/90 text-white border-b border-slate-800/80 backdrop-blur-md px-3 sm:px-6 lg:px-8 py-1.5 sm:py-2 transition-all">
+      <div className="max-w-[1680px] mx-auto flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Month Selector */}
-        <div className="flex items-center space-x-2 sm:space-x-3">
-          <div className="flex items-center space-x-1 bg-slate-900/95 border border-slate-700/80 p-0.5 sm:p-1 rounded-xl shrink-0 h-9 shadow-inner">
+        <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
+          <div className="flex items-center space-x-0.5 sm:space-x-1 bg-slate-900/95 border border-slate-700/80 p-0.5 sm:p-1 rounded-xl shrink-0 h-9 shadow-inner">
             <button
               onClick={handlePrevMonth}
               className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
@@ -131,9 +140,12 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
               <ChevronLeft className="w-4 h-4" />
             </button>
 
-            <div className="relative flex items-center space-x-1.5 px-2">
+            <div className="relative flex items-center space-x-1.5 px-1.5 sm:px-2">
               <Calendar className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-              <span className="text-xs sm:text-[13px] font-bold text-slate-100 tracking-wide select-none">
+              <span className="sm:hidden text-xs font-bold text-slate-100 tracking-wide select-none whitespace-nowrap">
+                {displayShortMonthName}
+              </span>
+              <span className="hidden sm:inline text-[13px] font-bold text-slate-100 tracking-wide select-none whitespace-nowrap">
                 {displayMonthName}
               </span>
               <input
@@ -170,7 +182,7 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
         </div>
 
         {/* Right: Supabase Status, Refresh, WhatsApp & Excel Export */}
-        <div className="flex items-center space-x-2 sm:space-x-3 ml-auto">
+        <div className="flex items-center space-x-1.5 sm:space-x-3 ml-auto shrink-0">
           <div className="hidden lg:flex items-center space-x-1.5 text-xs font-medium">
             {syncStatus === 'connected' ? (
               <span className="flex items-center space-x-1.5 text-emerald-400">
@@ -193,7 +205,7 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
           {onRefreshData && (
             <button
               onClick={onRefreshData}
-              className="h-9 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer"
+              className="h-9 min-w-[36px] px-2 sm:px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer"
               title="Muat ulang data terbaru dari Supabase"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'connecting' ? 'animate-spin' : ''}`} />
@@ -203,7 +215,7 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
 
           <button
             onClick={handleExportExcel}
-            className="h-9 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-teal-300 hover:text-teal-200 text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer"
+            className="h-9 min-w-[36px] px-2 sm:px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-teal-300 hover:text-teal-200 text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer"
             title="Ekspor jadwal bulan ini ke Excel (.xlsx)"
           >
             <Download className="w-3.5 h-3.5" />
@@ -215,7 +227,7 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
             <button
               id="btn-header-whatsapp-menu"
               onClick={() => setShowWhatsAppMenu(!showWhatsAppMenu)}
-              className={`h-9 px-3 sm:px-3.5 rounded-xl font-semibold text-xs sm:text-[13px] shadow-xs flex items-center space-x-2 transition-all active:scale-95 cursor-pointer border shrink-0 ${
+              className={`h-9 px-2.5 sm:px-3.5 rounded-xl font-semibold text-xs sm:text-[13px] shadow-xs flex items-center space-x-1.5 sm:space-x-2 transition-all active:scale-95 cursor-pointer border shrink-0 ${
                 showWhatsAppMenu
                   ? 'bg-emerald-600 text-white border-emerald-400 shadow-md ring-2 ring-emerald-500/20'
                   : 'bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-200 border-emerald-700/60 hover:border-emerald-500'
@@ -223,7 +235,8 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
               title="Kirim Pesan & Ringkasan WhatsApp"
             >
               <MessageCircle className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span className="tracking-wide">WhatsApp</span>
+              <span className="sm:hidden tracking-wide">WA</span>
+              <span className="hidden sm:inline tracking-wide">WhatsApp</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 text-emerald-300 transition-transform duration-150 shrink-0 ${
                   showWhatsAppMenu ? 'rotate-180' : ''
@@ -238,7 +251,7 @@ export const HeaderUtilityBar: React.FC<HeaderUtilityBarProps> = ({
                   onClick={() => setShowWhatsAppMenu(false)}
                   aria-hidden="true"
                 />
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-slate-900/98 border border-emerald-600/50 rounded-2xl shadow-2xl z-50 text-white py-2.5 backdrop-blur-xl">
+                <div className="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm bg-slate-900/98 border border-emerald-600/50 rounded-2xl shadow-2xl z-50 text-white py-2.5 backdrop-blur-xl">
                   <div className="px-3.5 py-1.5 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <div className="w-6 h-6 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center font-bold text-xs">

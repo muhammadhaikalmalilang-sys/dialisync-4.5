@@ -341,21 +341,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Top Banner with Operational Status */}
-      <div className="bg-slate-900 rounded-2xl p-4 sm:p-6 text-white shadow-md border border-slate-800 relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-slate-900 rounded-2xl p-3.5 sm:p-6 text-white shadow-md border border-slate-800 relative overflow-hidden">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-4">
           <div>
             <div className="flex items-center space-x-2 text-teal-400 text-[10px] sm:text-xs font-bold uppercase tracking-wider mb-1">
-              <span className="flex h-2 w-2 relative">
+              <span className="flex h-2 w-2 relative shrink-0">
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-teal-400"></span>
               </span>
-              <span>Unit Hemodialisa RS Happy Land · {formattedDateLong}</span>
+              <span className="truncate">Unit Hemodialisa · {formattedDateLong}</span>
             </div>
-            <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight">
+            <h2 className="text-base sm:text-2xl font-extrabold tracking-tight">
               Selamat Bertugas, {currentUser.name}
             </h2>
-            <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
+            <p className="hidden sm:block text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
               Pantau daftar perawat dinas per shif, dokter jaga HD, rangkuman tugas khusus, alokasi pasien, dan ketersediaan mesin HD aktif secara real-time.
             </p>
           </div>
@@ -363,53 +363,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Operational Date Selector & Quick Shift Metrics Strip */}
-      <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+      <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
         {/* Date Selector */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="flex items-center space-x-1 sm:space-x-1.5 bg-slate-100 px-1.5 rounded-xl border border-slate-200 h-9">
-            <button
-              onClick={handlePrevDate}
-              className="p-1 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
-              title="Hari Sebelumnya"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="flex items-center space-x-1 px-1">
-              <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-600 shrink-0" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => updateDate(e.target.value)}
-                className="px-1 py-1 text-xs font-bold text-slate-800 bg-transparent focus:outline-hidden cursor-pointer"
-              />
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 w-full lg:w-auto">
+          <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
+            <div className="flex items-center space-x-1 sm:space-x-1.5 bg-slate-100 px-1.5 rounded-xl border border-slate-200 h-9.5 flex-1 sm:flex-initial justify-between sm:justify-start">
+              <button
+                onClick={handlePrevDate}
+                className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
+                title="Hari Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <div className="flex items-center space-x-1 px-1">
+                <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-600 shrink-0" />
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => updateDate(e.target.value)}
+                  className="px-1 py-1 text-xs font-bold text-slate-800 bg-transparent focus:outline-hidden cursor-pointer"
+                />
+              </div>
+              <button
+                onClick={handleNextDate}
+                className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
+                title="Hari Berikutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
+
             <button
-              onClick={handleNextDate}
-              className="p-1 hover:bg-white rounded-lg text-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
-              title="Hari Berikutnya"
+              onClick={() => {
+                updateDate(getTodayDateString());
+              }}
+              className="px-3 h-9.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center shrink-0"
             >
-              <ChevronRight className="w-4 h-4" />
+              Hari Ini
             </button>
           </div>
 
-          <button
-            onClick={() => {
-              updateDate(getTodayDateString());
-            }}
-            className="px-3 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center shrink-0"
-          >
-            Hari Ini
-          </button>
-
-          <div className="flex flex-col ml-1">
-            <span className="text-xs sm:text-sm font-bold text-slate-900">{formattedDateLong}</span>
+          <div className="flex flex-col sm:ml-1">
+            <span className="hidden sm:inline text-sm font-bold text-slate-900">{formattedDateLong}</span>
             {isSunday ? (
-              <span className="text-[10px] sm:text-[11px] font-bold text-rose-600 flex items-center space-x-1">
-                <AlertTriangle className="w-3 h-3 text-rose-500" />
+              <span className="text-[11px] font-bold text-rose-600 flex items-center space-x-1">
+                <AlertTriangle className="w-3 h-3 text-rose-500 shrink-0" />
                 <span>Hari Minggu - Libur Rutin Seluruh Staf HD</span>
               </span>
             ) : (
-              <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium">
+              <span className="hidden sm:inline text-[11px] text-slate-500 font-medium">
                 Operasional Unit Hemodialisa (Shif Pagi &amp; Siang)
               </span>
             )}
@@ -419,31 +421,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* Machine Status Summary Strip */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
           {/* Shift Pagi Active Counter */}
-          <div className="px-3.5 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center space-x-2.5 text-xs shadow-2xs">
+          <div className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center space-x-2 sm:space-x-2.5 text-xs shadow-2xs">
             <div className="p-1.5 rounded-lg bg-emerald-600 text-white shrink-0">
               <Sun className="w-3.5 h-3.5" />
             </div>
-            <div>
-              <span className="text-[9px] sm:text-[10px] text-emerald-800 font-bold uppercase tracking-wider block">
-                Mesin Shif Pagi
+            <div className="min-w-0">
+              <span className="text-[9px] sm:text-[10px] text-emerald-800 font-bold uppercase tracking-wider block truncate">
+                Mesin Pagi
               </span>
               <span className="font-black text-emerald-950 text-xs sm:text-sm">
-                {activeCountPagi} <span className="text-[10px] sm:text-xs font-medium text-emerald-700">/ {totalRegisteredMachines} Unit</span>
+                {activeCountPagi} <span className="text-[10px] sm:text-xs font-medium text-emerald-700">/ {totalRegisteredMachines}</span>
               </span>
             </div>
           </div>
 
           {/* Shift Siang Active Counter */}
-          <div className="px-3.5 py-2 rounded-xl bg-pink-50/70 border border-pink-200 flex items-center space-x-2.5 text-xs shadow-2xs">
+          <div className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-pink-50/70 border border-pink-200 flex items-center space-x-2 sm:space-x-2.5 text-xs shadow-2xs">
             <div className="p-1.5 rounded-lg bg-pink-600 text-white shrink-0">
               <Moon className="w-3.5 h-3.5" />
             </div>
-            <div>
-              <span className="text-[9px] sm:text-[10px] text-pink-800 font-bold uppercase tracking-wider block">
-                Mesin Shif Siang
+            <div className="min-w-0">
+              <span className="text-[9px] sm:text-[10px] text-pink-800 font-bold uppercase tracking-wider block truncate">
+                Mesin Siang
               </span>
               <span className="font-black text-pink-950 text-xs sm:text-sm">
-                {activeCountSiang} <span className="text-[10px] sm:text-xs font-medium text-pink-700">/ {totalRegisteredMachines} Unit</span>
+                {activeCountSiang} <span className="text-[10px] sm:text-xs font-medium text-pink-700">/ {totalRegisteredMachines}</span>
               </span>
             </div>
           </div>
@@ -453,22 +455,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* DOKTER JAGA HEMODIALISA (1 DOKTER PER SHIF - MUDAH DIINPUT & DIGANTI) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Header Card Dokter Jaga */}
-        <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-800 p-3.5 sm:p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs shrink-0">
-              <Stethoscope className="w-5 h-5 text-sky-200" />
+        <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-800 p-3 sm:p-4 text-white flex items-center justify-between gap-2.5">
+          <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
+            <div className="p-2 sm:p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs shrink-0">
+              <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5 text-sky-200" />
             </div>
-            <div>
-              <div className="flex items-center space-x-2 flex-wrap">
-                <h3 className="font-extrabold text-base tracking-tight">Dokter Jaga Hemodialisa</h3>
-                <span className="text-[11px] px-2 py-0.5 rounded-md bg-white/20 font-bold text-sky-100">
-                  Dokter Jaga HD
+            <div className="min-w-0">
+              <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                <h3 className="font-extrabold text-sm sm:text-base tracking-tight">Dokter Jaga HD</h3>
+                <span className="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded-md bg-white/20 font-bold text-sky-100">
+                  1 Dokter / Shif
                 </span>
-                <span className="text-xs px-2 py-0.5 rounded-md bg-sky-950/40 font-semibold text-sky-200">
+                <span className="hidden md:inline-block text-xs px-2 py-0.5 rounded-md bg-sky-950/40 font-semibold text-sky-200">
                   {isSunday ? 'Hari Minggu' : formattedDateLong}
                 </span>
               </div>
-              <p className="text-xs text-sky-100/90 mt-0.5">
+              <p className="hidden sm:block text-xs text-sky-100/90 mt-0.5">
                 {isSunday
                   ? 'Unit Hemodialisa Tutup Rutin Hari Minggu'
                   : 'Dapat ditugaskan 1 dokter per shif, atau 1 dokter melaksanakan 2 shif (Pagi & Siang) sekaligus.'}
@@ -476,21 +478,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2 self-start sm:self-auto">
+          <div className="flex items-center shrink-0">
             <button
               onClick={() => onNavigate('jadwal')}
-              className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer backdrop-blur-xs min-h-[32px]"
+              className="px-2.5 sm:px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer backdrop-blur-xs min-h-[34px]"
               title="Buka Manajemen Jadwal Dokter & Perawat"
             >
-              <Calendar className="w-3.5 h-3.5 text-sky-200" />
-              <span>Kelola di Jadwal</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <Calendar className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+              <span className="sm:hidden">Jadwal</span>
+              <span className="hidden sm:inline">Kelola di Jadwal</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
         </div>
 
         {/* Konten Dokter Jaga per Shif */}
-        <div className="p-4">
+        <div className="p-3 sm:p-4">
           {isSunday ? (
             <div className="py-6 px-4 text-center rounded-xl bg-amber-50/70 border border-amber-200">
               <div className="flex flex-col items-center justify-center space-y-1">
@@ -695,45 +698,98 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* SEPARATE TABLES (KIRI & KANAN) FOR SHIFT PAGI & SHIFT SIANG */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* KOLOM KIRI: SHIFT PAGI */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
           {/* Header Card Shift Pagi */}
-          <div className="bg-gradient-to-r from-emerald-700 to-teal-800 p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center space-x-3">
-              <div className="p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs">
-                <Sun className="w-5 h-5 text-amber-300" />
+          <div className="bg-gradient-to-r from-emerald-700 to-teal-800 p-3.5 sm:p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center space-x-2.5 sm:space-x-3">
+              <div className="p-2 sm:p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs shrink-0">
+                <Sun className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" />
               </div>
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h3 className="font-extrabold text-base tracking-tight">Shif Pagi</h3>
-                  <span className="text-xs px-2 py-0.5 rounded-md bg-white/20 font-semibold text-emerald-100">
-                    07:00 - 14:00 WIB
+              <div className="min-w-0">
+                <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                  <h3 className="font-extrabold text-sm sm:text-base tracking-tight">Shif Pagi</h3>
+                  <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-md bg-white/20 font-semibold text-emerald-100">
+                    07:00 - 14:00
                   </span>
                 </div>
-                <p className="text-xs text-emerald-100/90 mt-0.5">
-                  Dokter Jaga: <span className="font-bold text-white">{pagiDoctors.length > 0 ? pagiDoctors.map((d) => getDoctorNickname(d)).join(', ') : (doctorPagi ? getDoctorNickname(doctorPagi) : '-')}</span> • {pagiNurses.length + (kepalaRuang && !isSunday && !karuHasPagiMachines ? 1 : 0)} Perawat Bertugas
+                <p className="text-[11px] sm:text-xs text-emerald-100/90 mt-0.5 truncate">
+                  Dokter: <span className="font-bold text-white">{pagiDoctors.length > 0 ? pagiDoctors.map((d) => getDoctorNickname(d)).join(', ') : (doctorPagi ? getDoctorNickname(doctorPagi) : '-')}</span> · {pagiNurses.length + (kepalaRuang && !isSunday && !karuHasPagiMachines ? 1 : 0)} Perawat
                 </p>
               </div>
             </div>
 
             {/* Badge Kesiapan Mesin Shif Pagi */}
-            <div className="bg-emerald-950/40 border border-emerald-400/30 px-3 py-1.5 rounded-xl flex items-center space-x-2 self-start sm:self-auto">
-              <Activity className="w-4 h-4 text-emerald-300" />
+            <div className="bg-emerald-950/40 border border-emerald-400/30 px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center justify-between sm:justify-start space-x-2">
+              <div className="flex items-center space-x-1.5">
+                <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" />
+                <span className="sm:hidden text-[10px] font-bold text-emerald-200 uppercase">Mesin Aktif</span>
+              </div>
               <div className="text-right sm:text-left">
-                <div className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">
+                <div className="hidden sm:block text-[10px] font-bold text-emerald-300 uppercase tracking-wider">
                   Mesin Aktif Shif Pagi
                 </div>
                 <div className="text-xs font-extrabold text-white">
-                  {activeCountPagi} Mesin Aktif {offCountPagi > 0 && <span className="text-[11px] text-emerald-300 font-normal">({offCountPagi} OFF)</span>}
+                  {activeCountPagi} Aktif {offCountPagi > 0 && <span className="text-[11px] text-emerald-300 font-normal">({offCountPagi} OFF)</span>}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Table of Shift Pagi Nurses */}
-          <div className="p-4 flex-1 flex flex-col">
-            <div className="overflow-x-auto rounded-xl border border-slate-200 flex-1">
+          {/* Mobile Stacked List & Desktop Table of Shift Pagi Nurses */}
+          <div className="p-3 sm:p-4 flex-1 flex flex-col">
+            {/* Mobile Compact List (< sm) - Zero Horizontal Scroll */}
+            <div className="sm:hidden rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+              {kepalaRuang && !isSunday && !karuHasPagiMachines && (
+                <div className="p-3 bg-teal-50/40 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-teal-950 text-sm flex items-center gap-1.5">
+                        <span className="text-teal-700 text-xs">★</span>
+                        <span>{getNurseNickname(kepalaRuang)}</span>
+                      </div>
+                      <span className="text-[11px] text-slate-500">Supervisi Operasional HD</span>
+                    </div>
+                    <div className="shrink-0">{renderMachineAllocation(kepalaRuang.id, 'pagi')}</div>
+                  </div>
+                  <div>{renderSpecialTasks(kepalaRuang.id, 'pagi')}</div>
+                </div>
+              )}
+
+              {pagiNurses.length > 0 ? (
+                pagiNurses.map((nurse, idx) => (
+                  <div key={nurse.id} className="p-3 bg-white space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[11px] font-bold text-slate-400 w-4 shrink-0">{idx + 1}.</span>
+                        <span className="font-bold text-slate-900 text-sm truncate" title={nurse.name}>
+                          {getNurseNickname(nurse)}
+                        </span>
+                      </div>
+                      <div className="shrink-0 text-right">{renderMachineAllocation(nurse.id, 'pagi')}</div>
+                    </div>
+                    <div className="pl-6">{renderSpecialTasks(nurse.id, 'pagi')}</div>
+                  </div>
+                ))
+              ) : (
+                <div className="py-6 px-4 text-center text-slate-400">
+                  <p className="text-xs font-semibold text-slate-600">
+                    Tidak ada perawat pelaksana di Shif Pagi.
+                  </p>
+                  <button
+                    onClick={() => onNavigate('jadwal')}
+                    className="mt-2 text-xs font-bold text-teal-700 hover:text-teal-800 inline-flex items-center space-x-1 cursor-pointer"
+                  >
+                    <span>Atur pada Matrik Jadwal</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Table (sm+) */}
+            <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 flex-1">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold text-[11px] uppercase tracking-wider">
@@ -815,14 +871,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Shift Pagi Footer Actions */}
-            <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>Total: <strong>{pagiNurses.length + (kepalaRuang && !isSunday && !karuHasPagiMachines ? 1 : 0)}</strong> Perawat Bertugas Pagi</span>
+            <div className="mt-3 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>Total: <strong>{pagiNurses.length + (kepalaRuang && !isSunday && !karuHasPagiMachines ? 1 : 0)}</strong> Perawat</span>
               <div className="flex items-center space-x-2">
                 <button
                   onClick={() => onNavigate('tugas')}
                   className="text-teal-700 hover:text-teal-800 font-bold hover:underline cursor-pointer"
                 >
-                  Edit Tugas Khusus
+                  Edit Tugas
                 </button>
                 <span>•</span>
                 <button
@@ -839,41 +895,78 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* KOLOM KANAN: SHIFT SIANG */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
           {/* Header Card Shift Siang */}
-          <div className="bg-gradient-to-r from-pink-700 to-rose-800 p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center space-x-3">
-              <div className="p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs">
-                <Moon className="w-5 h-5 text-pink-200" />
+          <div className="bg-gradient-to-r from-pink-700 to-rose-800 p-3.5 sm:p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center space-x-2.5 sm:space-x-3">
+              <div className="p-2 sm:p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs shrink-0">
+                <Moon className="w-4 h-4 sm:w-5 sm:h-5 text-pink-200" />
               </div>
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h3 className="font-extrabold text-base tracking-tight">Shif Siang</h3>
-                  <span className="text-xs px-2 py-0.5 rounded-md bg-white/20 font-semibold text-pink-100">
-                    13:00 - 20:00 WIB
+              <div className="min-w-0">
+                <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                  <h3 className="font-extrabold text-sm sm:text-base tracking-tight">Shif Siang</h3>
+                  <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-md bg-white/20 font-semibold text-pink-100">
+                    13:00 - 20:00
                   </span>
                 </div>
-                <p className="text-xs text-pink-100/90 mt-0.5">
-                  Dokter Jaga: <span className="font-bold text-white">{siangDoctors.length > 0 ? siangDoctors.map((d) => getDoctorNickname(d)).join(', ') : (doctorSiang ? getDoctorNickname(doctorSiang) : '-')}</span> • {siangNurses.length} Perawat Bertugas
+                <p className="text-[11px] sm:text-xs text-pink-100/90 mt-0.5 truncate">
+                  Dokter: <span className="font-bold text-white">{siangDoctors.length > 0 ? siangDoctors.map((d) => getDoctorNickname(d)).join(', ') : (doctorSiang ? getDoctorNickname(doctorSiang) : '-')}</span> · {siangNurses.length} Perawat
                 </p>
               </div>
             </div>
 
             {/* Badge Kesiapan Mesin Shif Siang */}
-            <div className="bg-rose-950/40 border border-rose-400/30 px-3 py-1.5 rounded-xl flex items-center space-x-2 self-start sm:self-auto">
-              <Activity className="w-4 h-4 text-pink-300" />
+            <div className="bg-rose-950/40 border border-rose-400/30 px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center justify-between sm:justify-start space-x-2">
+              <div className="flex items-center space-x-1.5">
+                <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-pink-300 shrink-0" />
+                <span className="sm:hidden text-[10px] font-bold text-pink-200 uppercase">Mesin Aktif</span>
+              </div>
               <div className="text-right sm:text-left">
-                <div className="text-[10px] font-bold text-pink-300 uppercase tracking-wider">
+                <div className="hidden sm:block text-[10px] font-bold text-pink-300 uppercase tracking-wider">
                   Mesin Aktif Shif Siang
                 </div>
                 <div className="text-xs font-extrabold text-white">
-                  {activeCountSiang} Mesin Aktif {offCountSiang > 0 && <span className="text-[11px] text-pink-300 font-normal">({offCountSiang} OFF)</span>}
+                  {activeCountSiang} Aktif {offCountSiang > 0 && <span className="text-[11px] text-pink-300 font-normal">({offCountSiang} OFF)</span>}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Table of Shift Siang Nurses */}
-          <div className="p-4 flex-1 flex flex-col">
-            <div className="overflow-x-auto rounded-xl border border-slate-200 flex-1">
+          {/* Mobile Stacked List & Desktop Table of Shift Siang Nurses */}
+          <div className="p-3 sm:p-4 flex-1 flex flex-col">
+            {/* Mobile Compact List (< sm) - Zero Horizontal Scroll */}
+            <div className="sm:hidden rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+              {siangNurses.length > 0 ? (
+                siangNurses.map((nurse, idx) => (
+                  <div key={nurse.id} className="p-3 bg-white space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[11px] font-bold text-slate-400 w-4 shrink-0">{idx + 1}.</span>
+                        <span className="font-bold text-slate-900 text-sm truncate" title={nurse.name}>
+                          {getNurseNickname(nurse)}
+                        </span>
+                      </div>
+                      <div className="shrink-0 text-right">{renderMachineAllocation(nurse.id, 'siang')}</div>
+                    </div>
+                    <div className="pl-6">{renderSpecialTasks(nurse.id, 'siang')}</div>
+                  </div>
+                ))
+              ) : (
+                <div className="py-6 px-4 text-center text-slate-400">
+                  <p className="text-xs font-semibold text-slate-600">
+                    Tidak ada perawat pelaksana di Shif Siang.
+                  </p>
+                  <button
+                    onClick={() => onNavigate('jadwal')}
+                    className="mt-2 text-xs font-bold text-teal-700 hover:text-teal-800 inline-flex items-center space-x-1 cursor-pointer"
+                  >
+                    <span>Atur pada Matrik Jadwal</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Table (sm+) */}
+            <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 flex-1">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold text-[11px] uppercase tracking-wider">
@@ -926,14 +1019,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Shift Siang Footer Actions */}
-            <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>Total: <strong>{siangNurses.length}</strong> Perawat Bertugas Siang</span>
+            <div className="mt-3 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>Total: <strong>{siangNurses.length}</strong> Perawat</span>
               <div className="flex items-center space-x-2">
                 <button
                   onClick={() => onNavigate('tugas')}
                   className="text-teal-700 hover:text-teal-800 font-bold hover:underline cursor-pointer"
                 >
-                  Edit Tugas Khusus
+                  Edit Tugas
                 </button>
                 <span>•</span>
                 <button
@@ -950,35 +1043,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* SECTION PERAWAT / STAF LIBUR HARI INI */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="bg-gradient-to-r from-amber-700 via-amber-800 to-slate-800 p-3.5 sm:p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs">
-              <Palmtree className="w-5 h-5 text-amber-300" />
+        <div className="bg-gradient-to-r from-amber-700 via-amber-800 to-slate-800 p-3 sm:p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center space-x-2.5 sm:space-x-3">
+            <div className="p-2 sm:p-2.5 rounded-xl bg-white/15 text-white backdrop-blur-xs shrink-0">
+              <Palmtree className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <h3 className="font-extrabold text-base tracking-tight">
-                  Staf Libur / Lepas Jaga ({offNurses.length} Karyawan)
+              <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                <h3 className="font-extrabold text-sm sm:text-base tracking-tight">
+                  Staf Libur / Lepas Jaga ({offNurses.length})
                 </h3>
-                <span className="text-[11px] px-2 py-0.5 rounded-md bg-white/20 font-bold text-amber-200">
+                <span className="text-[10px] sm:text-[11px] px-2 py-0.5 rounded-md bg-white/20 font-bold text-amber-200">
                   {isSunday ? 'Libur Rutin Minggu' : 'Lepas Jaga'}
                 </span>
               </div>
-              <p className="text-xs text-amber-100/90 mt-0.5">
+              <p className="hidden sm:block text-xs text-amber-100/90 mt-0.5">
                 {isSunday 
                   ? 'Unit Hemodialisa tutup rutin setiap hari Minggu. Seluruh staf libur dinas rutin (Kecuali perawat on-call / CITO).' 
                   : 'Daftar perawat pelaksana yang sedang lepas dinas, libur, atau cuti pada tanggal ini.'}
               </p>
             </div>
           </div>
-          <span className="text-xs px-2.5 py-1 rounded-lg bg-amber-950/40 text-amber-200 font-semibold border border-amber-500/30 self-start sm:self-auto">
+          <span className="hidden sm:inline-block text-xs px-2.5 py-1 rounded-lg bg-amber-950/40 text-amber-200 font-semibold border border-amber-500/30 self-start sm:self-auto">
             {formattedDateLong}
           </span>
         </div>
 
-        <div className="p-4">
+        <div className="p-3 sm:p-4">
           {offNurses.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
               {offNurses.map((staff) => {
                 const eff = getEffectiveShiftForEmployee(staff, selectedDate, schedules, employees);
                 const tasks = specialTasks.filter((t) => t.date === selectedDate && (t.employeeId === staff.id || t.assignedToId === staff.id));
@@ -988,7 +1081,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 return (
                   <div 
                     key={staff.id} 
-                    className={`p-3 rounded-xl border flex flex-col justify-between space-y-2.5 transition ${
+                    className={`p-3 rounded-xl border flex flex-col justify-between space-y-2 transition ${
                       isCito 
                         ? 'bg-rose-50/70 border-rose-300 hover:border-rose-400 shadow-2xs' 
                         : 'bg-slate-50/80 border-slate-200 hover:border-slate-300'

@@ -31,6 +31,7 @@ import {
   Calendar as CalendarIcon, 
   ChevronLeft, 
   ChevronRight, 
+  ChevronDown,
   Sparkles, 
   Printer, 
   Filter, 
@@ -63,7 +64,8 @@ import {
   ArrowLeftRight,
   Trash2,
   BarChart3,
-  MessageCircle
+  MessageCircle,
+  ClipboardList
 } from 'lucide-react';
 import { exportScheduleToPdf, printScheduleDirectly } from '../utils/pdfExport';
 import { INITIAL_SETTINGS } from '../data/initialData';
@@ -81,6 +83,7 @@ interface ScheduleViewProps {
   schedules: ShiftSchedule[];
   specialTasks: SpecialTask[];
   onUpdateSchedule: (newSchedules: ShiftSchedule[]) => void;
+  onUpdateEmployees?: (newEmployees: UserAccount[]) => void;
   machines?: HDMachine[];
   machineAssignments?: MachineAssignment[];
   onUpdateMachineAssignments?: (newAssignments: MachineAssignment[]) => void;
@@ -97,6 +100,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   schedules,
   specialTasks,
   onUpdateSchedule,
+  onUpdateEmployees,
   machines = [],
   machineAssignments = [],
   onUpdateMachineAssignments,
@@ -122,6 +126,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     return new Date().getMonth();
   });
   const [isPrinting, setIsPrinting] = useState<boolean>(false);
+  const [showMobileColorGuide, setShowMobileColorGuide] = useState<boolean>(false);
 
   useEffect(() => {
     if (activeDate && activeDate.includes('-')) {
@@ -169,6 +174,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
   // Modals state
   const [showImportModal, setShowImportModal] = useState(false);
+  const [importInitialTab, setImportInitialTab] = useState<'FILE' | 'PASTE'>('PASTE');
   const [showRegenerateAllocationModal, setShowRegenerateAllocationModal] = useState(false);
   const [showHeadNurseReportModal, setShowHeadNurseReportModal] = useState(false);
   const [selectedEmployeeForWA, setSelectedEmployeeForWA] = useState<{
@@ -251,10 +257,40 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       .filter((e) => (e.role === 'perawat' || e.role === 'pj_shift' || e.role === 'kepala_ruangan') && !isRecapOrSummaryIdentifier(e.name) && !isInvalidNurseAccount(e))
       .map((e, idx) => ({
         id: isNaN(Number(e.id)) ? idx + 1 : Number(e.id),
+        employeeId: e.id,
+        staffRole: e.role,
         name: e.name,
         nip: e.nip,
         phone: e.phone,
         role: e.role === 'kepala_ruangan' ? 'KARU' : e.role === 'pj_shift' ? 'KATIM' : 'PELAKSANA',
+        isActive: e.status === 'aktif',
+        skillLevel: e.skillLevel || 'Senior',
+        specialDuty: e.specialDuty,
+      }));
+  }, [employees]);
+
+  // All clinical staff (Kepala Ruangan, KATIM/PJ Shift, Perawat Pelaksana, AND Dokter HD) for Google Sheet Copy-Paste / Import
+  const domainImportStaff: Nurse[] = useMemo(() => {
+    return employees
+      .filter(
+        (e) =>
+          e.role !== 'admin' &&
+          !isRecapOrSummaryIdentifier(e.name) &&
+          !isInvalidNurseAccount(e)
+      )
+      .map((e, idx) => ({
+        id: isNaN(Number(e.id)) ? idx + 1 : Number(e.id),
+        employeeId: e.id,
+        staffRole: e.role,
+        name: e.name,
+        nip: e.nip,
+        phone: e.phone,
+        role:
+          e.role === 'kepala_ruangan' || e.role === 'karu'
+            ? 'KARU'
+            : e.role === 'pj_shift' || e.role === 'katim'
+              ? 'KATIM'
+              : 'PELAKSANA',
         isActive: e.status === 'aktif',
         skillLevel: e.skillLevel || 'Senior',
         specialDuty: e.specialDuty,
@@ -392,7 +428,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   const handleImportCompleted = (
     importedAssignments: ShiftAssignment[],
     targetMonth: string,
-    replaceExisting: boolean = true
+    replaceExisting: boolean = true,
+    newNurses: Nurse[] = []
   ) => {
     const validImported = importedAssignments.filter(
       (a) =>
@@ -401,14 +438,77 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         !isInvalidNurseAccount({ name: a.nurseName, id: String(a.nurseId) })
     );
 
-    const newShiftSchedules: ShiftSchedule[] = validImported.map((a) => {
-      const emp = employees.find(
-        (e) => String(e.id) === String(a.nurseId) || e.name.toLowerCase() === a.nurseName.toLowerCase()
+    // Register any new staff created from copy-paste/import
+    const tempIdToNewEmpId = new Map<string, string>();
+    const createdAccounts: UserAccount[] = [];
+    const nowStamp = Date.now();
+    const todayIso = new Date().toISOString().substring(0, 10);
+
+    if (newNurses && newNurses.length > 0) {
+      newNurses.forEach((nn, idx) => {
+        const existingMatch = employees.find(
+          (e) => e.name.trim().toLowerCase() === nn.name.trim().toLowerCase()
+        );
+        if (existingMatch) {
+          tempIdToNewEmpId.set(String(nn.id), existingMatch.id);
+          return;
+        }
+
+        const resolvedRole =
+          nn.staffRole ||
+          (nn.role === 'KARU'
+            ? 'kepala_ruangan'
+            : nn.role === 'KATIM'
+              ? 'pj_shift'
+              : 'perawat');
+        const newId = `emp-${resolvedRole === 'dokter' ? 'dr-' : ''}${nowStamp}-${idx}`;
+        const cleanUsername = nn.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '')
+          .slice(0, 16) || `staff${nowStamp}${idx}`;
+
+        createdAccounts.push({
+          id: newId,
+          username: `${cleanUsername}${idx}`,
+          password: '',
+          name: nn.name.trim(),
+          role: resolvedRole,
+          nip: nn.nip || '-',
+          phone: nn.phone || '',
+          email: '',
+          status: 'aktif',
+          specialization: resolvedRole === 'dokter' ? 'Dokter Ruangan HD' : undefined,
+          createdAt: todayIso,
+          skillLevel: nn.skillLevel || 'Senior',
+          specialDuty: nn.specialDuty || null,
+          isActive: true,
+        });
+        tempIdToNewEmpId.set(String(nn.id), newId);
+      });
+
+      if (createdAccounts.length > 0 && onUpdateEmployees) {
+        onUpdateEmployees([...employees, ...createdAccounts]);
+      }
+    }
+
+    const allKnownEmployees = [...employees, ...createdAccounts];
+    const resolveEmployeeId = (a: ShiftAssignment): string => {
+      if (a.employeeId && allKnownEmployees.some((e) => e.id === a.employeeId)) {
+        return a.employeeId;
+      }
+      const mappedNewId = tempIdToNewEmpId.get(String(a.nurseId));
+      if (mappedNewId) return mappedNewId;
+      const emp = allKnownEmployees.find(
+        (e) => String(e.id) === String(a.nurseId) || e.name.trim().toLowerCase() === a.nurseName.trim().toLowerCase()
       );
-      const employeeId = emp ? emp.id : String(a.nurseId);
+      return emp ? emp.id : String(a.nurseId);
+    };
+
+    const newShiftSchedules: ShiftSchedule[] = validImported.map((a) => {
+      const employeeId = resolveEmployeeId(a);
       let shiftLower: ShiftType = 'pagi';
       const st = (a.shiftType || '').toLowerCase();
-      if (st.includes('pagi') && st.includes('siang')) shiftLower = 'pagi_siang';
+      if (st === 'pagi_siang' || (st.includes('pagi') && st.includes('siang'))) shiftLower = 'pagi_siang';
       else if (st === 'siang') shiftLower = 'siang';
       else if (st === 'pagi') shiftLower = 'pagi';
       else if (st === 'libur') shiftLower = 'libur';
@@ -425,20 +525,26 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       };
     });
 
-    let updatedSchedules = [...schedules];
     if (replaceExisting) {
-      updatedSchedules = updatedSchedules.filter((s) => !s.date.startsWith(targetMonth));
+      const remaining = schedules.filter((s) => !s.date.startsWith(targetMonth));
+      onUpdateSchedule([...remaining, ...newShiftSchedules]);
+    } else {
+      const mergedMap = new Map<string, ShiftSchedule>();
+      for (const s of schedules) {
+        mergedMap.set(`${s.employeeId}_${s.date}`, s);
+      }
+      for (const s of newShiftSchedules) {
+        mergedMap.set(`${s.employeeId}_${s.date}`, s);
+      }
+      onUpdateSchedule(Array.from(mergedMap.values()));
     }
-    onUpdateSchedule([...updatedSchedules, ...newShiftSchedules]);
 
     if (onUpdateMachineAssignments) {
       const newMachineAssignments: MachineAssignment[] = [];
       validImported.forEach((a) => {
+        if (a.staffRole === 'dokter') return;
         if (a.assignedMachineIds && a.assignedMachineIds.length > 0) {
-          const emp = employees.find(
-            (e) => String(e.id) === String(a.nurseId) || e.name.toLowerCase() === a.nurseName.toLowerCase()
-          );
-          const employeeId = emp ? emp.id : String(a.nurseId);
+          const employeeId = resolveEmployeeId(a);
           const shiftStr: 'pagi' | 'siang' = (a.shiftType || '').toLowerCase() === 'siang' ? 'siang' : 'pagi';
 
           a.assignedMachineIds.forEach((mId) => {
@@ -464,21 +570,23 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         }
       });
 
-      let updatedMA = [...(machineAssignments || [])];
       if (replaceExisting) {
-        updatedMA = updatedMA.filter((m) => !m.date.startsWith(targetMonth));
+        const remainingMA = (machineAssignments || []).filter((m) => !m.date.startsWith(targetMonth));
+        onUpdateMachineAssignments([...remainingMA, ...newMachineAssignments]);
+      } else {
+        const importedKeys = new Set(validImported.map((a) => `${resolveEmployeeId(a)}_${a.date}`));
+        const remainingMA = (machineAssignments || []).filter(
+          (m) => !importedKeys.has(`${m.nurseId}_${m.date}`)
+        );
+        onUpdateMachineAssignments([...remainingMA, ...newMachineAssignments]);
       }
-      onUpdateMachineAssignments([...updatedMA, ...newMachineAssignments]);
     }
 
     if (onUpdateSpecialTasks) {
       const newTasks: SpecialTask[] = [];
       validImported.forEach((a) => {
         if (a.specialDuty && a.specialDuty.trim()) {
-          const emp = employees.find(
-            (e) => String(e.id) === String(a.nurseId) || e.name.toLowerCase() === a.nurseName.toLowerCase()
-          );
-          const employeeId = emp ? emp.id : String(a.nurseId);
+          const employeeId = resolveEmployeeId(a);
           const shiftVal: 'pagi' | 'siang' = (a.shiftType || '').toLowerCase().includes('siang') ? 'siang' : 'pagi';
           const dutyStr = a.specialDuty.trim().toLowerCase();
           let category: SpecialTaskCategory | null = null;
@@ -517,6 +625,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           updatedTasks = updatedTasks.filter((t) => !t.date.startsWith(targetMonth));
         }
         onUpdateSpecialTasks([...updatedTasks, ...newTasks]);
+      }
+    }
+
+    // Switch active month view to targetMonth so imported schedules are visible immediately
+    if (targetMonth && targetMonth.includes('-')) {
+      const [y, m] = targetMonth.split('-');
+      const yNum = parseInt(y, 10);
+      const mNum = parseInt(m, 10) - 1;
+      if (!isNaN(yNum) && !isNaN(mNum) && mNum >= 0 && mNum <= 11) {
+        setSelectedYear(yNum);
+        setSelectedMonth(mNum);
       }
     }
   };
@@ -1594,116 +1713,137 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       className={`rounded-2xl border border-teal-200/90 shadow-2xs ${
         isPrint
           ? 'p-2.5 my-3 bg-teal-50/20 text-[9.5px] border-teal-300 print-avoid-break'
-          : 'bg-gradient-to-r from-teal-50/80 via-white to-teal-50/60 p-4 space-y-3 text-xs shadow-xs'
+          : 'bg-gradient-to-r from-teal-50/80 via-white to-teal-50/60 p-3 sm:p-4 space-y-2.5 sm:space-y-3 text-xs shadow-xs'
       }`}
     >
-      <div className="font-bold text-slate-800 flex items-center gap-2 pb-2 border-b border-teal-100">
-        <div className="flex items-center space-x-2">
-          <Sparkles className="w-4 h-4 text-teal-600" />
-          <span className="font-extrabold uppercase tracking-wide">
-            Panduan Warna Tombol Shift &amp; Tugas Khusus pada Matrik
-          </span>
+      {isPrint ? (
+        <div className="font-bold text-slate-800 flex items-center gap-2 pb-2 border-b border-teal-100">
+          <div className="flex items-center space-x-2">
+            <Sparkles className="w-4 h-4 text-teal-600" />
+            <span className="font-extrabold uppercase tracking-wide">
+              Panduan Warna Tombol Shift &amp; Tugas Khusus pada Matrik
+            </span>
+          </div>
         </div>
-      </div>
-
-      {/* Baris 1: Shift Reguler Standar (Semua Staf Tanpa Tugas Khusus Termasuk Karu & PJ Shift) */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <span className="font-extrabold text-slate-700 min-w-[140px]">Shift Reguler Standar:</span>
-
-        <div className="flex items-center space-x-1.5" title="Shift Pagi Reguler">
-          <span className="w-5 h-5 rounded-md bg-emerald-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
-            P
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowMobileColorGuide((prev) => !prev)}
+          className="w-full font-bold text-slate-800 flex items-center justify-between gap-2 sm:pb-2 sm:border-b sm:border-teal-100 cursor-pointer sm:cursor-default text-left"
+        >
+          <div className="flex items-center space-x-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
+            <span className="font-extrabold uppercase tracking-wide text-[11px] sm:text-xs truncate">
+              Panduan Warna Shift &amp; Tugas Khusus
+            </span>
+          </div>
+          <span className="sm:hidden inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 shrink-0">
+            <span>{showMobileColorGuide ? 'Tutup' : 'Lihat'}</span>
+            <ChevronDown className={`w-4 h-4 transition-transform ${showMobileColorGuide ? 'rotate-180' : ''}`} />
           </span>
-          <span className="text-slate-700 font-semibold">Pagi Reguler (Hijau)</span>
-        </div>
+        </button>
+      )}
 
-        <div className="flex items-center space-x-1.5" title="Shift Siang Reguler">
-          <span className="w-5 h-5 rounded-md bg-pink-500 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
-            S
-          </span>
-          <span className="text-slate-700 font-semibold">Siang Reguler (Pink)</span>
-        </div>
+      <div className={`${isPrint || showMobileColorGuide ? 'block space-y-2.5 pt-2 border-t border-teal-100 sm:border-t-0 sm:pt-0' : 'hidden sm:block sm:space-y-3'}`}>
+        {/* Baris 1: Shift Reguler Standar (Semua Staf Tanpa Tugas Khusus Termasuk Karu & PJ Shift) */}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <span className="font-extrabold text-slate-700 w-full sm:w-auto sm:min-w-[140px]">Shift Reguler:</span>
 
-        <div className="flex items-center space-x-1.5" title="Dinas Rangkap 2 Shif">
-          <span className="w-5 h-5 rounded-md bg-indigo-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
-            2S
-          </span>
-          <span className="text-slate-700">Pagi &amp; Siang (2 Sesi)</span>
-        </div>
+          <div className="flex items-center space-x-1.5" title="Shift Pagi Reguler">
+            <span className="w-5 h-5 rounded-md bg-emerald-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
+              P
+            </span>
+            <span className="text-slate-700 font-semibold">Pagi (Hijau)</span>
+          </div>
 
-        <div className="flex items-center space-x-1.5" title="Libur Rutin Hari Minggu">
-          <span className="w-5 h-5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 font-extrabold text-[11px] flex items-center justify-center">
-            L
-          </span>
-          <span className="text-slate-700">Minggu Libur</span>
-        </div>
+          <div className="flex items-center space-x-1.5" title="Shift Siang Reguler">
+            <span className="w-5 h-5 rounded-md bg-pink-500 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
+              S
+            </span>
+            <span className="text-slate-700 font-semibold">Siang (Pink)</span>
+          </div>
 
-        <div className="flex items-center space-x-1.5" title="Libur Lepas Dinas">
-          <span className="w-5 h-5 rounded-md bg-slate-100 text-slate-600 border border-slate-300 font-bold text-[11px] flex items-center justify-center">
-            L
-          </span>
-          <span className="text-slate-700">Libur Rutin</span>
-        </div>
+          <div className="flex items-center space-x-1.5" title="Dinas Rangkap 2 Shif">
+            <span className="w-5 h-5 rounded-md bg-indigo-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
+              2S
+            </span>
+            <span className="text-slate-700">2 Sesi</span>
+          </div>
 
-        <div className="flex items-center space-x-1.5" title="Cuti Tahunan">
-          <span className="w-5 h-5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[11px] flex items-center justify-center">
-            C
-          </span>
-          <span className="text-slate-700">Cuti</span>
-        </div>
+          <div className="flex items-center space-x-1.5" title="Libur Rutin Hari Minggu">
+            <span className="w-5 h-5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 font-extrabold text-[11px] flex items-center justify-center">
+              L
+            </span>
+            <span className="text-slate-700">Minggu</span>
+          </div>
 
-        <div className="flex items-center space-x-1.5" title="Izin Resmi">
-          <span className="w-5 h-5 rounded-md bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold text-[11px] flex items-center justify-center">
-            I
-          </span>
-          <span className="text-slate-700">Izin</span>
-        </div>
+          <div className="flex items-center space-x-1.5" title="Libur Lepas Dinas">
+            <span className="w-5 h-5 rounded-md bg-slate-100 text-slate-600 border border-slate-300 font-bold text-[11px] flex items-center justify-center">
+              L
+            </span>
+            <span className="text-slate-700">Libur</span>
+          </div>
 
-        <div className="flex items-center space-x-1.5" title="Sakit Keterangan Dokter">
-          <span className="w-5 h-5 rounded-md bg-slate-200 text-slate-800 border border-slate-300 font-bold text-[11px] flex items-center justify-center">
-            SK
-          </span>
-          <span className="text-slate-700">Sakit</span>
-        </div>
-      </div>
+          <div className="flex items-center space-x-1.5" title="Cuti Tahunan">
+            <span className="w-5 h-5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[11px] flex items-center justify-center">
+              C
+            </span>
+            <span className="text-slate-700">Cuti</span>
+          </div>
 
-      {/* Baris 2: Warna Tombol Berdasarkan TUGAS KHUSUS (Hanya Berubah Jika Ada Tugas Khusus) */}
-      <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-teal-100/70">
-        <span className="font-extrabold text-teal-900 min-w-[140px]">Warna Tugas Khusus:</span>
+          <div className="flex items-center space-x-1.5" title="Izin Resmi">
+            <span className="w-5 h-5 rounded-md bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold text-[11px] flex items-center justify-center">
+              I
+            </span>
+            <span className="text-slate-700">Izin</span>
+          </div>
 
-        <div className="flex items-center space-x-1.5" title="Tugas Khusus CITO Isolasi HD (Hitam)">
-          <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-black text-[11px] flex items-center justify-center shadow-2xs ring-1 ring-slate-700">
-            P/S
-          </span>
-          <span className="text-slate-900 font-bold">CITO Isolasi (Hitam)</span>
-        </div>
-
-        <div className="flex items-center space-x-1.5" title="Tugas Khusus BHP (Bahan Habis Pakai) (Biru)">
-          <span className="w-5 h-5 rounded-md bg-blue-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
-            P/S
-          </span>
-          <span className="text-slate-700 font-bold">BHP (Biru)</span>
-        </div>
-
-        <div className="flex items-center space-x-1.5" title="Tugas Khusus Farmasi & Logistik (Ungu)">
-          <span className="w-5 h-5 rounded-md bg-purple-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
-            P/S
-          </span>
-          <span className="text-slate-700 font-bold">Farmasi &amp; Logistik (Ungu)</span>
+          <div className="flex items-center space-x-1.5" title="Sakit Keterangan Dokter">
+            <span className="w-5 h-5 rounded-md bg-slate-200 text-slate-800 border border-slate-300 font-bold text-[11px] flex items-center justify-center">
+              SK
+            </span>
+            <span className="text-slate-700">Sakit</span>
+          </div>
         </div>
 
-        <div className="flex items-center space-x-1.5" title="Tugas Khusus Natrium RO (Kuning)">
-          <span className="w-5 h-5 rounded-md bg-yellow-400 text-slate-900 font-black text-[11px] flex items-center justify-center shadow-2xs">
-            P/S
-          </span>
-          <span className="text-slate-700 font-bold">Natrium RO (Kuning)</span>
-        </div>
+        {/* Baris 2: Warna Tombol Berdasarkan TUGAS KHUSUS (Hanya Berubah Jika Ada Tugas Khusus) */}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-2 border-t border-teal-100/70">
+          <span className="font-extrabold text-teal-900 w-full sm:w-auto sm:min-w-[140px]">Tugas Khusus:</span>
 
-        <div className="flex items-center space-x-1.5" title="Tugas Khusus PJ Shif (Oranye)">
-          <span className="w-5 h-5 rounded-md bg-orange-500 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
-            P/S
-          </span>
-          <span className="text-slate-700 font-bold">PJ Shif (Oranye)</span>
+          <div className="flex items-center space-x-1.5" title="Tugas Khusus CITO Isolasi HD (Hitam)">
+            <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-black text-[11px] flex items-center justify-center shadow-2xs ring-1 ring-slate-700">
+              P/S
+            </span>
+            <span className="text-slate-900 font-bold">CITO (Hitam)</span>
+          </div>
+
+          <div className="flex items-center space-x-1.5" title="Tugas Khusus BHP (Bahan Habis Pakai) (Biru)">
+            <span className="w-5 h-5 rounded-md bg-blue-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
+              P/S
+            </span>
+            <span className="text-slate-700 font-bold">BHP (Biru)</span>
+          </div>
+
+          <div className="flex items-center space-x-1.5" title="Tugas Khusus Farmasi & Logistik (Ungu)">
+            <span className="w-5 h-5 rounded-md bg-purple-600 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
+              P/S
+            </span>
+            <span className="text-slate-700 font-bold">Farmasi (Ungu)</span>
+          </div>
+
+          <div className="flex items-center space-x-1.5" title="Tugas Khusus Natrium RO (Kuning)">
+            <span className="w-5 h-5 rounded-md bg-yellow-400 text-slate-900 font-black text-[11px] flex items-center justify-center shadow-2xs">
+              P/S
+            </span>
+            <span className="text-slate-700 font-bold">Natrium RO (Kuning)</span>
+          </div>
+
+          <div className="flex items-center space-x-1.5" title="Tugas Khusus PJ Shif (Oranye)">
+            <span className="w-5 h-5 rounded-md bg-orange-500 text-white font-black text-[11px] flex items-center justify-center shadow-2xs">
+              P/S
+            </span>
+            <span className="text-slate-700 font-bold">PJ Shif (Oranye)</span>
+          </div>
         </div>
       </div>
     </div>
@@ -2012,29 +2152,29 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     return (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Table Section Header */}
-        <div className={`p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+        <div className={`p-3 sm:p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 ${
           isNurse ? 'bg-gradient-to-r from-teal-50/80 via-white to-teal-50/30' : 'bg-gradient-to-r from-blue-50/80 via-white to-blue-50/30'
         }`}>
-          <div className="flex items-center space-x-3">
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shadow-2xs shrink-0 ${
+          <div className="flex items-center space-x-2.5 sm:space-x-3">
+            <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shadow-2xs shrink-0 ${
               isNurse ? 'bg-teal-600 text-white' : 'bg-blue-600 text-white'
             }`}>
-              {isNurse ? <HeartPulse className="w-5 h-5" /> : <Stethoscope className="w-5 h-5" />}
+              {isNurse ? <HeartPulse className="w-4 h-4 sm:w-5 sm:h-5" /> : <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5" />}
             </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+            <div className="min-w-0">
+              <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                <h3 className="text-xs sm:text-sm font-bold text-slate-900">{title}</h3>
+                <span className={`text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full border ${
                   isNurse ? 'bg-teal-100 text-teal-800 border-teal-200' : 'bg-blue-100 text-blue-800 border-blue-200'
                 }`}>
                   {countBadge}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
+              <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2 self-end sm:self-auto">
+          <div className="hidden sm:flex items-center space-x-2 self-end sm:self-auto">
             {isNurse && canEdit && (
               <button
                 onClick={() => setShowGenerateModal(true)}
@@ -2054,12 +2194,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         </div>
 
         {/* Table Filter & Search Toolbar */}
-        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="px-3 sm:px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
           {/* Segmented Role Filter Tabs */}
-          <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-2xs overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-2xs overflow-x-auto scrollbar-none w-full sm:w-auto">
             <button
               onClick={() => setRoleFilter('all')}
-              className={`px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
                 roleFilter === 'all'
                   ? 'bg-teal-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -2069,7 +2209,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </button>
             <button
               onClick={() => setRoleFilter('mine')}
-              className={`px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
                 roleFilter === 'mine'
                   ? 'bg-teal-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -2079,37 +2219,37 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </button>
             <button
               onClick={() => setRoleFilter('kepala_ruangan')}
-              className={`px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
                 roleFilter === 'kepala_ruangan'
                   ? 'bg-teal-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
-              Kepala Ruang
+              Karu
             </button>
             <button
               onClick={() => setRoleFilter('pj_shift')}
-              className={`px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
                 roleFilter === 'pj_shift'
                   ? 'bg-teal-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
-              KATIM HD
+              KATIM
             </button>
             <button
               onClick={() => setRoleFilter('perawat')}
-              className={`px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 rounded-lg font-semibold text-xs transition cursor-pointer shrink-0 ${
                 roleFilter === 'perawat'
                   ? 'bg-teal-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
-              Perawat Pelaksana
+              Perawat
             </button>
             <button
               onClick={() => setActiveScheduleTab('dokter')}
-              className="px-3 py-1 rounded-lg font-bold text-xs transition cursor-pointer shrink-0 text-blue-700 hover:text-blue-900 hover:bg-blue-50 border border-blue-200 flex items-center gap-1 shadow-2xs"
+              className="hidden sm:flex px-3 py-1 rounded-lg font-bold text-xs transition cursor-pointer shrink-0 text-blue-700 hover:text-blue-900 hover:bg-blue-50 border border-blue-200 items-center gap-1 shadow-2xs"
               title="Buka halaman jadwal shift dokter jaga HD"
             >
               <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
@@ -2118,14 +2258,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           </div>
 
           {/* Quick Search Input */}
-          <div className="relative flex items-center">
+          <div className="relative flex items-center w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama perawat / dokter..."
-              className="pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-hidden focus:border-teal-500 focus:ring-1 focus:ring-teal-500 w-44 sm:w-56 transition shadow-2xs"
+              placeholder="Cari nama perawat..."
+              className="pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-hidden focus:border-teal-500 focus:ring-1 focus:ring-teal-500 w-full sm:w-56 transition shadow-2xs min-h-[34px]"
             />
             {searchQuery && (
               <button
@@ -2177,10 +2317,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 z-20">
                 <tr>
-                  <th className="p-3 font-bold text-slate-700 bg-slate-100/95 border-r border-slate-200 min-w-[210px] sticky left-0 z-30 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
-                    <div className="flex items-center space-x-2">
-                      <span className="w-6 text-center text-slate-500 font-bold text-[11px]">No</span>
-                      <span>Nama {isNurse ? 'Perawat' : 'Dokter'} &amp; Jabatan</span>
+                  <th className="p-2.5 sm:p-3 font-bold text-slate-700 bg-slate-100/95 border-r border-slate-200 min-w-[138px] sm:min-w-[210px] sticky left-0 z-30 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+                    <div className="flex items-center space-x-1.5 sm:space-x-2">
+                      <span className="hidden sm:inline-block w-6 text-center text-slate-500 font-bold text-[11px]">No</span>
+                      <span>Nama {isNurse ? 'Perawat' : 'Dokter'}</span>
                     </div>
                   </th>
                   {days.map((day) => {
@@ -2248,15 +2388,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                       }`}
                     >
                       {/* Fixed Staff Column */}
-                      <td className="p-2.5 border-r border-slate-200 bg-white sticky left-0 z-10 font-medium group-hover:bg-teal-50/20 transition-colors shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] h-[58px]">
-                        <div className="flex items-center space-x-2.5 h-full">
+                      <td className="p-2 sm:p-2.5 border-r border-slate-200 bg-white sticky left-0 z-10 font-medium group-hover:bg-teal-50/20 transition-colors shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] h-[58px]">
+                        <div className="flex items-center space-x-2 sm:space-x-2.5 h-full">
                           <div
-                            className="w-6 h-6 rounded-md font-extrabold flex items-center justify-center text-[10px] text-white shrink-0 shadow-2xs bg-teal-600"
+                            className="hidden sm:flex w-6 h-6 rounded-md font-extrabold items-center justify-center text-[10px] text-white shrink-0 shadow-2xs bg-teal-600"
                             title={`No. Urut ${idx + 1}`}
                           >
                             {idx + 1}
                           </div>
-                          <div className="truncate max-w-[170px] min-h-[38px] flex flex-col justify-center">
+                          <div className="truncate max-w-[120px] sm:max-w-[170px] min-h-[38px] flex flex-col justify-center">
                             <div className="font-bold text-slate-800 text-xs truncate flex items-center gap-1">
                               <span>{emp.name}</span>
                               {isCurrent && (
@@ -2434,8 +2574,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-700 font-bold">
-                    <th className="p-2.5 font-bold min-w-[210px] border-r border-slate-200 sticky left-0 bg-slate-100 z-10">
-                      Indikator Shift Harian
+                    <th className="p-2.5 font-bold min-w-[138px] sm:min-w-[210px] border-r border-slate-200 sticky left-0 bg-slate-100 z-10">
+                      Indikator Harian
                     </th>
                     {days.map((day) => {
                       const isToday = day.dateStr === todayStr;
@@ -2838,34 +2978,34 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     return (
       <div className="space-y-4">
         {/* Header Bar Jadwal Shift Dokter Sebulan */}
-        <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-800 p-4 sm:p-5 rounded-2xl text-white shadow-xs">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center space-x-3.5">
-              <div className="p-3 rounded-2xl bg-white/15 text-white backdrop-blur-xs shrink-0 shadow-inner">
-                <Stethoscope className="w-6 h-6 text-sky-200" />
+        <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-800 p-3.5 sm:p-5 rounded-2xl text-white shadow-xs">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-start sm:items-center space-x-2.5 sm:space-x-3.5">
+              <div className="p-2 sm:p-3 rounded-xl sm:rounded-2xl bg-white/15 text-white backdrop-blur-xs shrink-0 shadow-inner">
+                <Stethoscope className="w-5 h-5 sm:w-6 sm:h-6 text-sky-200" />
               </div>
               <div>
                 <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                  <h3 className="font-extrabold text-base sm:text-lg tracking-tight">
-                    Jadwal Shift Dokter Hemodialisa (Satu Bulan Penuh)
+                  <h3 className="font-extrabold text-sm sm:text-lg tracking-tight">
+                    Jadwal Dokter Hemodialisa
                   </h3>
-                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-white/20 font-bold text-sky-100 border border-white/20">
+                  <span className="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-white/20 font-bold text-sky-100 border border-white/20">
                     1 Dokter per Shif
                   </span>
-                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-950/40 font-bold text-sky-200 border border-sky-400/30">
+                  <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-full bg-sky-950/40 font-bold text-sky-200 border border-sky-400/30">
                     {monthNames[selectedMonth]} {selectedYear}
                   </span>
                 </div>
-                <p className="text-xs text-sky-100/90 mt-1 max-w-2xl leading-relaxed">
+                <p className="hidden sm:block text-xs text-sky-100/90 mt-1 max-w-2xl leading-relaxed">
                   Tampilan satu bulan penuh untuk penginputan dan edit jadwal dokter jaga HD secara langsung tanpa navigasi per hari. Shif Pagi (07:00 - 14:00) dan Shif Siang (13:30 - 20:30).
                 </p>
               </div>
             </div>
 
             {/* Kontrol Bulan & Tombol Tindakan */}
-            <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+            <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 w-full lg:w-auto">
               {/* Navigasi Bulan */}
-              <div className="flex items-center bg-white/15 backdrop-blur-xs rounded-xl p-1 border border-white/20 shadow-2xs">
+              <div className="hidden sm:flex items-center bg-white/15 backdrop-blur-xs rounded-xl p-1 border border-white/20 shadow-2xs">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
@@ -2891,7 +3031,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowDoctorPatternModal(true)}
-                  className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold rounded-xl text-xs transition flex items-center space-x-1.5 cursor-pointer shadow-xs active:scale-95"
+                  className="w-full sm:w-auto px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs active:scale-95 min-h-[38px]"
                   title="Buka dialog pengaturan pola jadwal dokter sebulan"
                 >
                   <Zap className="w-3.5 h-3.5 text-slate-950 fill-current" />
@@ -3523,22 +3663,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       {/* ========================================================================= */}
       {/* TAMPILAN INTERAKTIF DI LAYAR (SCREEN ONLY - HIDDEN IN PRINT)             */}
       {/* ========================================================================= */}
-      <div className="print:hidden space-y-5">
+      <div className="print:hidden space-y-4 sm:space-y-5">
 
       {/* Top Action Toolbar */}
-      <div className="bg-gradient-to-r from-teal-50/90 via-teal-50/40 to-teal-100/50 rounded-2xl p-2.5 sm:p-3 border border-teal-200/80 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
+      <div className="bg-gradient-to-r from-teal-50/90 via-teal-50/40 to-teal-100/50 rounded-2xl p-2.5 sm:p-3 border border-teal-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         {/* Month Selector */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center justify-between sm:justify-start gap-2 w-full lg:w-auto">
           {/* Month Navigator */}
-          <div className="flex items-center bg-white/90 rounded-xl p-1 border border-teal-200/80 shadow-2xs">
+          <div className="flex items-center justify-between bg-white/90 rounded-xl p-1 border border-teal-200/80 shadow-2xs flex-1 sm:flex-initial">
             <button
               onClick={handlePrevMonth}
-              className="p-1.5 hover:bg-teal-50 rounded-lg text-teal-800 transition min-w-[32px] min-h-[32px] flex items-center justify-center cursor-pointer"
+              className="p-1.5 hover:bg-teal-50 rounded-lg text-teal-800 transition min-w-[34px] min-h-[34px] flex items-center justify-center cursor-pointer"
               title="Bulan Sebelumnya"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <div className="px-2 sm:px-3 text-xs font-bold text-slate-800 min-w-[120px] sm:min-w-[140px] text-center flex items-center justify-center gap-1">
+            <div className="px-2 sm:px-3 text-xs font-bold text-slate-800 min-w-[115px] sm:min-w-[140px] text-center flex items-center justify-center gap-1">
               <CalendarIcon className="w-3.5 h-3.5 text-teal-600 shrink-0" />
               <span className="truncate">
                 {monthNames[selectedMonth]} {selectedYear}
@@ -3546,7 +3686,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </div>
             <button
               onClick={handleNextMonth}
-              className="p-1.5 hover:bg-teal-50 rounded-lg text-teal-800 transition min-w-[32px] min-h-[32px] flex items-center justify-center cursor-pointer"
+              className="p-1.5 hover:bg-teal-50 rounded-lg text-teal-800 transition min-w-[34px] min-h-[34px] flex items-center justify-center cursor-pointer"
               title="Bulan Berikutnya"
             >
               <ChevronRight className="w-4 h-4" />
@@ -3566,28 +3706,33 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                   setSelectedYear(now.getFullYear());
                   setSelectedMonth(now.getMonth());
                 }}
-                className="px-2.5 py-1.5 bg-teal-100 hover:bg-teal-200 text-teal-900 border border-teal-300 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95"
+                className="px-2.5 py-2 bg-teal-100 hover:bg-teal-200 text-teal-900 border border-teal-300 rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-2xs cursor-pointer active:scale-95 shrink-0"
                 title="Kembali ke Bulan Aktif Saat Ini"
               >
                 <CalendarIcon className="w-3.5 h-3.5 text-teal-700" />
-                <span>Ke Bulan Aktif</span>
+                <span className="hidden sm:inline">Ke Bulan Aktif</span>
+                <span className="sm:hidden">Hari Ini</span>
               </button>
             );
           })()}
         </div>
 
         {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
 
-          {/* Feature: Reset Jadwal Button */}
+          {/* Input Jadwal Button (Copy-Paste Google Sheet Seluruh Staff) */}
           {canEdit && (
             <button
-              onClick={() => setShowResetModal(true)}
-              className="h-9 px-3 bg-white/90 border border-rose-200 hover:bg-rose-50 text-rose-700 rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer shrink-0"
-              title="Reset Jadwal Shift"
+              type="button"
+              onClick={() => {
+                setImportInitialTab('PASTE');
+                setShowImportModal(true);
+              }}
+              className="h-9.5 sm:h-9 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer shrink-0"
+              title="Input jadwal seluruh staff dengan copy-paste dari Google Sheet"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-              <span>Reset</span>
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>Input Jadwal</span>
             </button>
           )}
 
@@ -3595,42 +3740,54 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           {canEdit && (
             <button
               onClick={() => setShowGenerateModal(true)}
-              className="h-9 px-3.5 bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer shrink-0"
+              className="h-9.5 sm:h-9 px-3 bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer shrink-0"
             >
               <Sparkles className="w-4 h-4 shrink-0" />
-              <span>Generate Jadwal</span>
+              <span>Generate</span>
             </button>
           )}
 
           {/* Cetak & PDF Button */}
           <button
             onClick={() => setShowPrintModal(true)}
-            className="h-9 px-3 bg-white/95 border border-teal-300 hover:bg-teal-50 text-teal-900 rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer shrink-0"
+            className="h-9.5 sm:h-9 px-3 bg-white/95 border border-teal-300 hover:bg-teal-50 text-teal-900 rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer shrink-0"
             title="Cetak Jadwal Langsung atau Simpan ke PDF"
           >
             <Printer className="w-4 h-4 text-teal-700 shrink-0" />
             <span>Cetak / PDF</span>
           </button>
+
+          {/* Feature: Reset Jadwal Button */}
+          {canEdit && (
+            <button
+              onClick={() => setShowResetModal(true)}
+              className="h-9.5 sm:h-9 px-3 bg-white/90 border border-rose-200 hover:bg-rose-50 text-rose-700 rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer shrink-0"
+              title="Reset Jadwal Shift"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* PRIMARY TAB NAVIGATION: JADWAL PERAWAT (FULL PAGE) VS JADWAL DOKTER (HALAMAN KHUSUS) */}
-      <div className="w-fit inline-flex items-center p-1 bg-white rounded-xl border border-teal-200/90 shadow-2xs">
-        <div className="flex items-center gap-1 p-0.5 bg-slate-100/90 rounded-lg">
+      <div className="w-full sm:w-fit inline-flex items-center p-1 bg-white rounded-xl border border-teal-200/90 shadow-2xs">
+        <div className="grid grid-cols-2 sm:flex items-center gap-1 p-0.5 bg-slate-100/90 rounded-lg w-full sm:w-auto">
           <button
             type="button"
             onClick={() => {
               setActiveScheduleTab('perawat');
               if (roleFilter === 'dokter') setRoleFilter('all');
             }}
-            className={`flex items-center space-x-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center justify-center space-x-1.5 px-3 sm:px-4 py-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
               activeScheduleTab === 'perawat'
                 ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
             }`}
           >
             <Users className="w-3.5 h-3.5 shrink-0" />
-            <span>👩‍⚕️ Jadwal Perawat HD</span>
+            <span>Perawat HD</span>
           </button>
 
           <button
@@ -3641,14 +3798,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                 setRoleFilter('dokter');
               }
             }}
-            className={`flex items-center space-x-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center justify-center space-x-1.5 px-3 sm:px-4 py-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
               activeScheduleTab === 'dokter'
                 ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
             }`}
           >
             <Stethoscope className="w-3.5 h-3.5 shrink-0" />
-            <span>👨‍⚕️ Jadwal Dokter HD</span>
+            <span>Dokter HD</span>
           </button>
         </div>
       </div>
@@ -4420,10 +4577,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           isOpen={showImportModal}
           onClose={() => setShowImportModal(false)}
           defaultMonth={monthPrefix}
-          nurses={domainNurses}
+          initialTab={importInitialTab}
+          nurses={domainImportStaff}
           machines={domainMachines}
           settings={settings}
           onImportCompleted={handleImportCompleted}
+          showToast={(msg, type) => showScheduleToast(msg, type === 'error' ? 'error' : 'success')}
         />
       )}
 

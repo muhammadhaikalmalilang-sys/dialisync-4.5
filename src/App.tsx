@@ -184,20 +184,68 @@ export default function App() {
     setSyncStatus('connecting');
     setBootstrapError(null);
     try {
-      const h = await supabaseApi.getHealth();
-      setHealth(h);
-      if (!h.supabaseConfigured || !h.schemaReady) {
-        setSyncStatus('error');
-        setIsLoadingData(false);
-        return;
+      const data = await supabaseApi.getBootstrap();
+      const uniqueEmps = cleanEmployeesList(data.employees || []);
+      setEmployees(uniqueEmps);
+      const adminUser = uniqueEmps.find((e) => e.role === 'admin' && e.status !== 'nonaktif');
+      if (adminUser) {
+        setCurrentUser({ ...adminUser, password: '' });
       }
-      await loadBootstrapData();
+      setSchedules(
+        (data.schedules || []).filter(
+          (s) =>
+            s &&
+            s.employeeId &&
+            !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) &&
+            !isRecapOrSummaryIdentifier(s.employeeId)
+        )
+      );
+      setMachines(data.machines || []);
+      setZones(data.zones || []);
+      setMachineAssignments(
+        (data.machineAssignments || []).filter(
+          (a) =>
+            a &&
+            (a.nurseId || a.isOff) &&
+            (!a.nurseId || !isInvalidNurseAccount({ id: a.nurseId, name: a.nurseId })) &&
+            (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId))
+        )
+      );
+      setSpecialTasks(
+        (data.specialTasks || []).filter(
+          (t) =>
+            t &&
+            t.assignedToId &&
+            !isInvalidNurseAccount({ id: t.assignedToId, name: t.assignedToId }) &&
+            !isRecapOrSummaryIdentifier(t.assignedToId)
+        )
+      );
+      if (data.settings) {
+        setSettings(data.settings);
+      }
+      setHealth({
+        ok: true,
+        supabaseConfigured: true,
+        schemaReady: true,
+        projectId: 'mtiralodnbbptvtxhjoy',
+        supabaseUrl: '',
+        employeeCount: uniqueEmps.length,
+      });
+      setSyncStatus('connected');
     } catch (err: any) {
+      console.warn('[Supabase] Bootstrap info:', err?.message || err);
       setSyncStatus('error');
-      setBootstrapError(err?.message || 'Gagal memeriksa status koneksi Supabase.');
+      setBootstrapError(err?.message || 'Gagal memuat data dari Supabase.');
+      try {
+        const h = await supabaseApi.getHealth();
+        setHealth(h);
+      } catch {
+        setHealth(null);
+      }
+    } finally {
       setIsLoadingData(false);
     }
-  }, [loadBootstrapData]);
+  }, []);
 
   useEffect(() => {
     initializeWorkspace();
@@ -349,7 +397,7 @@ export default function App() {
         onRefreshData={initializeWorkspace}
       />
 
-      <main className="flex-1 max-w-[1680px] w-full mx-auto px-2.5 sm:px-4 md:px-6 lg:px-8 py-3.5 sm:py-6">
+      <main className="flex-1 max-w-[1680px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-8">
         {(bootstrapError || (health && (!health.supabaseConfigured || !health.schemaReady))) && (
           <div className="mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex flex-col gap-3 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -460,6 +508,7 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;`}
                 schedules={schedules}
                 specialTasks={specialTasks}
                 onUpdateSchedule={handleUpdateSchedule}
+                onUpdateEmployees={handleUpdateEmployees}
                 machines={machines}
                 machineAssignments={machineAssignments}
                 onUpdateMachineAssignments={handleUpdateAssignments}
@@ -523,7 +572,7 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;`}
       </main>
 
       {systemToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xl border border-slate-800 flex items-center space-x-2 animate-fade-in">
+        <div className="fixed bottom-20 lg:bottom-6 left-3 right-3 sm:left-auto sm:right-6 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xl border border-slate-800 flex items-center space-x-2 animate-fade-in">
           <ShieldCheck className="w-4 h-4 text-teal-400 shrink-0" />
           <span>{systemToast}</span>
         </div>
@@ -591,12 +640,12 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;`}
         </div>
       )}
 
-      <footer className="bg-white border-t border-slate-200 mt-auto py-5 text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center space-x-2">
-            <HeartPulse className="w-4 h-4 text-teal-600" />
-            <span>Unit Hemodialisa - Sistem Manajemen Shift &amp; Mesin Terpadu</span>
-            <span className="text-slate-300">|</span>
+      <footer className="bg-white border-t border-slate-200 mt-auto pt-4 pb-22 lg:py-5 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 text-center sm:text-left">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1">
+            <HeartPulse className="w-4 h-4 text-teal-600 shrink-0" />
+            <span>Unit Hemodialisa</span>
+            <span className="text-slate-300 hidden sm:inline">|</span>
             <span className="font-semibold text-slate-700">Aturan: Minggu Libur Rutin</span>
           </div>
 

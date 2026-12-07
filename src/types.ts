@@ -50,6 +50,8 @@ export interface UserAccount {
 
 export interface Nurse {
   id: number;
+  employeeId?: string;
+  staffRole?: UserRole;
   name: string;
   nip: string;
   phone: string; // e.g. "081234567801"
@@ -78,6 +80,8 @@ export interface ShiftAssignment {
   date: string; // "YYYY-MM-DD" e.g. "2026-09-01"
   shiftType: ShiftType;
   nurseId: number | string;
+  employeeId?: string;
+  staffRole?: UserRole;
   nurseName: string;
   nursePhone: string;
   assignedMachineIds: (number | string)[];

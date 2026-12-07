@@ -1,4 +1,4 @@
-import { Nurse, ShiftAssignment, ShiftType, Machine, SHIFT_TYPE_INFO } from '../types';
+import { Nurse, NurseRole, ShiftAssignment, ShiftType, Machine, SHIFT_TYPE_INFO, UserRole } from '../types';
 import { FairSchedulerEngine } from './FairSchedulerEngine';
 import {
   isRecapOrSummaryIdentifier,
@@ -13,7 +13,9 @@ const getXLSX = async () => {
 
 export interface ImportPreviewItem {
   date: string;
-  nurseId: number;
+  nurseId: number | string;
+  employeeId?: string;
+  staffRole?: UserRole;
   nurseName: string;
   nursePhone: string;
   shiftType: ShiftType;
@@ -56,6 +58,27 @@ export class ScheduleImportService {
 
     if (!str || str === '-' || str === '0') return 'LIBUR';
 
+    // PAGI + SIANG (2 Shift / Full Day - check before PAGI or SIANG)
+    if (
+      str === 'P+S' ||
+      str === 'P/S' ||
+      str === 'PS' ||
+      str === 'P & S' ||
+      str === 'P&S' ||
+      str === '2S' ||
+      str === '2 SHIF' ||
+      str === '2 SHIFT' ||
+      str === 'PAGI_SIANG' ||
+      str === 'PAGI+SIANG' ||
+      str === 'PAGI & SIANG' ||
+      str === 'PAGI SIANG' ||
+      str === 'PAGI/SIANG' ||
+      str === 'FULL' ||
+      (str.includes('PAGI') && str.includes('SIANG'))
+    ) {
+      return 'pagi_siang';
+    }
+
     // PAGI
     if (
       str === 'P' ||
@@ -94,16 +117,23 @@ export class ScheduleImportService {
       return 'CUTI';
     }
 
-    // SAKIT / IZIN
+    // IZIN
+    if (
+      str === 'I' ||
+      str === 'IZIN' ||
+      str === 'IJIN' ||
+      str.includes('IZIN') ||
+      str.includes('IJIN')
+    ) {
+      return 'izin';
+    }
+
+    // SAKIT
     if (
       str === 'SKT' ||
       str === 'SAKIT' ||
-      str === 'IZIN' ||
-      str === 'IJIN' ||
-      str === 'I' ||
       str === 'SICK' ||
-      str.includes('SAKIT') ||
-      str.includes('IZIN')
+      str.includes('SAKIT')
     ) {
       return 'SAKIT';
     }
@@ -126,16 +156,19 @@ export class ScheduleImportService {
   }
 
   private static readonly NON_NURSE_NAME_WORDS = new Set([
-    'katim', 'pelaksana', 'karu', 'kepala', 'pj', 'pj shift', 'staff', 'staf',
+    'katim', 'pelaksana', 'perawat pelaksana', 'karu', 'kepala', 'kepala ruangan', 'kepala ruang',
+    'pj', 'pj shift', 'pj sif', 'ketua tim', 'staff', 'staf',
+    'dokter', 'dokter hd', 'dokter jaga', 'dokter ruangan', 'dpjp', 'role', 'peran', 'profesi',
     'perawat', 'nurse', 'ruangan', 'ruang', 'hemodialisa', 'hd', 'unit',
     'd3', 's1', 'ners', 'pns', 'kontrak', 'thl', 'honorer', 'gol', 'golongan',
-    'jabatan', 'no', 'no.', 'nomor', 'nik', 'nip', 'total', 'jumlah',
-    'libur', 'cuti', 'sakit', 'pagi', 'siang', 'off', 'hari', 'tanggal',
+    'jabatan', 'no', 'no.', 'nomor', 'nik', 'nip', 'sip', 'total', 'jumlah',
+    'nama', 'nama staf', 'nama staff', 'nama perawat', 'nama dokter', 'nama karyawan', 'nama petugas', 'nama lengkap',
+    'libur', 'cuti', 'sakit', 'izin', 'ijin', 'pagi', 'siang', 'off', 'hari', 'tanggal', 'tgl',
     'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu',
     'mengetahui', 'direktur', 'ttd', 'tanda tangan', 'catatan', 'keterangan',
     'perbandingan', 'harian', 'rekap', 'rekapitulasi', 'rasio', 'ratio',
     'ringkasan', 'summary', 'persentase', 'rata-rata', 'rata', 'average',
-    'statistik', 'ps', 'p:s', 'p/s'
+    'statistik', 'ps', 'p:s', 'p/s', 'p+s'
   ]);
 
   /**
@@ -162,7 +195,7 @@ export class ScheduleImportService {
   }
 
   /**
-   * Matches a raw nurse name or NIP to existing Nurse record.
+   * Matches a raw staff name or NIP to existing Nurse/Staff record.
    * Employs multi-stage matching: exact, NIP, normalized title-stripped, token-based, and fuzzy scoring.
    */
   static matchNurse(rawName: string, nurses: Nurse[]): Nurse | null {
@@ -173,6 +206,16 @@ export class ScheduleImportService {
     // Reject known non-nurse keywords
     if (this.NON_NURSE_NAME_WORDS.has(rawTrimmed.toLowerCase())) {
       return null;
+    }
+
+    // Prefer matching doctors with doctors and nurses with nurses when name explicitly indicates doctor
+    const looksLikeDoctor = /^(dr\.?|drg\.?)\s+/i.test(rawTrimmed);
+    if (looksLikeDoctor) {
+      const doctorSubset = nurses.filter((n) => n.staffRole === 'dokter');
+      if (doctorSubset.length > 0 && doctorSubset.length < nurses.length) {
+        const docMatch = this.matchNurse(rawName, doctorSubset);
+        if (docMatch) return docMatch;
+      }
     }
 
     // 1. Exact raw match
@@ -370,8 +413,107 @@ export class ScheduleImportService {
   }
 
   /**
+   * Detects staff role from leading role/jabatan cells or name prefixes (dr., Karu, Katim, Perawat).
+   */
+  private static detectRowRole(
+    row: (string | number | undefined | null)[],
+    rawName: string = ''
+  ): { nurseRole: NurseRole; staffRole: UserRole } {
+    const leadingTexts = row.slice(0, 6).map((c) => String(c || '').trim().toUpperCase());
+
+    const isDoctorCell = leadingTexts.some(
+      (val) =>
+        val === 'DOKTER' ||
+        val === 'DOKTER HD' ||
+        val === 'DOKTER JAGA' ||
+        val === 'DOKTER RUANGAN' ||
+        val === 'DPJP' ||
+        val === 'DR'
+    );
+    const isDoctorName = /^(dr\.?|drg\.?)\s+/i.test(rawName.trim());
+    if (isDoctorCell || isDoctorName) {
+      return { nurseRole: 'PELAKSANA', staffRole: 'dokter' };
+    }
+
+    const isKaruCell = leadingTexts.some(
+      (val) => val === 'KARU' || val === 'KEPALA RUANGAN' || val === 'KEPALA RUANG'
+    );
+    if (isKaruCell) {
+      return { nurseRole: 'KARU', staffRole: 'kepala_ruangan' };
+    }
+
+    const isKatimCell = leadingTexts.some(
+      (val) => val === 'KATIM' || val === 'PJ' || val === 'PJ SHIFT' || val === 'PJ SIF' || val === 'KETUA TIM'
+    );
+    if (isKatimCell) {
+      return { nurseRole: 'KATIM', staffRole: 'pj_shift' };
+    }
+
+    return { nurseRole: 'PELAKSANA', staffRole: 'perawat' };
+  }
+
+  /**
+   * Extracts day-of-month (1..daysInMonth) from header cell values like "1", "01", "1/12", "2026-12-01", "Tgl 1", "1 Des".
+   */
+  private static parseDayHeaderCell(val: string | number | undefined | null, daysInMonth: number): number | null {
+    if (val === undefined || val === null) return null;
+    const str = String(val).trim();
+    if (!str) return null;
+
+    // Pure integer "1".."31"
+    if (/^\d{1,2}$/.test(str)) {
+      const num = parseInt(str, 10);
+      return num >= 1 && num <= daysInMonth ? num : null;
+    }
+
+    // "Tgl 1" / "H1"
+    const tglMatch = str.match(/^(?:tgl|tanggal|hari|h)\s*[-.:]?\s*(\d{1,2})$/i);
+    if (tglMatch) {
+      const num = parseInt(tglMatch[1], 10);
+      return num >= 1 && num <= daysInMonth ? num : null;
+    }
+
+    // "YYYY-MM-DD"
+    const isoMatch = str.match(/^\d{4}[-/]\d{1,2}[-/](\d{1,2})$/);
+    if (isoMatch) {
+      const num = parseInt(isoMatch[1], 10);
+      return num >= 1 && num <= daysInMonth ? num : null;
+    }
+
+    // "DD/MM" or "DD/MM/YYYY" or "DD-MM" or "DD-MM-YYYY"
+    const dmyMatch = str.match(/^(\d{1,2})[-/]\d{1,2}(?:[-/]\d{2,4})?$/);
+    if (dmyMatch) {
+      const num = parseInt(dmyMatch[1], 10);
+      return num >= 1 && num <= daysInMonth ? num : null;
+    }
+
+    // "1 Des", "01 Dec", "1-Dec"
+    const monthNameMatch = str.match(/^(\d{1,2})[-\s]+[a-zA-Z]{3,}$/);
+    if (monthNameMatch) {
+      const num = parseInt(monthNameMatch[1], 10);
+      return num >= 1 && num <= daysInMonth ? num : null;
+    }
+
+    return null;
+  }
+
+  /**
+   * Checks whether a cell looks like a valid schedule shift token (used when detecting columns without header).
+   */
+  private static isLikelyShiftCell(val: string | number | undefined | null): boolean {
+    if (val === undefined || val === null) return false;
+    const str = String(val).trim().toUpperCase();
+    if (!str) return false;
+    return [
+      'P', 'S', 'L', 'C', 'I', 'O', 'F', 'M', 'A', 'E', 'OFF', 'SKT', 'CT',
+      'P+S', 'P/S', 'PS', 'P&S', '2S', 'PAGI', 'SIANG', 'SORE', 'LIBUR',
+      'CUTI', 'SAKIT', 'IZIN', 'IJIN', 'P1', 'P2', '-'
+    ].includes(str);
+  }
+
+  /**
    * Parses standard Hospital Schedule Matrix format.
-   * Row: [ "Nama Perawat", "Jabatan", "1", "2", "3", ... "31" ]
+   * Row: [ "Nama Staff", "Jabatan", "1", "2", "3", ... "31" ]
    */
   private static parseMatrixFormat(
     rows: (string | number | undefined | null)[][],
@@ -385,58 +527,93 @@ export class ScheduleImportService {
     const month = parseInt(monthStr, 10) || (new Date().getMonth() + 1);
     const daysInMonth = new Date(year, month, 0).getDate();
 
-    // Find header row containing day numbers (1..28/31) or column indicators
+    // Find header row containing day numbers (1..28/31) or date headers
     let headerRowIdx = -1;
     let dayColMap: { colIdx: number; day: number }[] = [];
 
     for (let r = 0; r < Math.min(rows.length, 10); r++) {
       const row = rows[r];
       const cols: { colIdx: number; day: number }[] = [];
+      const seenDays = new Set<number>();
 
       for (let c = 0; c < row.length; c++) {
-        const val = row[c];
-        if (val !== undefined && val !== null) {
-          const num = parseInt(String(val).trim(), 10);
-          if (!isNaN(num) && num >= 1 && num <= daysInMonth) {
-            cols.push({ colIdx: c, day: num });
-          }
+        const dayNum = this.parseDayHeaderCell(row[c], daysInMonth);
+        if (dayNum !== null && !seenDays.has(dayNum)) {
+          seenDays.add(dayNum);
+          cols.push({ colIdx: c, day: dayNum });
         }
       }
 
-      // If we found at least 15 days in this header row, this is the day-header row!
-      if (cols.length >= 15) {
+      // If we found at least 10 days in this header row, this is the day-header row!
+      if (cols.length >= 10) {
         headerRowIdx = r;
         dayColMap = cols.sort((a, b) => a.day - b.day);
         break;
       }
     }
 
-    // Fallback: If no explicit 1..31 header row found, assume columns 2 onwards are days 1..N
+    // Fallback when user copy-pastes rows WITHOUT copying the date header row:
+    // Auto-detect firstDayCol and start reading from row 0 (do NOT skip row 0!)
+    let dataStartRowIdx = headerRowIdx + 1;
     if (headerRowIdx === -1) {
-      headerRowIdx = 0;
+      dataStartRowIdx = 0;
+
+      // Probe columns 1..6 across sample rows to find where shift codes start
+      const sampleRows = rows.slice(0, Math.min(rows.length, 15));
+      const maxCols = Math.max(...sampleRows.map((r) => r.length), 0);
+      let detectedStartCol = -1;
+
+      for (let c = 1; c < Math.min(maxCols, 7); c++) {
+        let shiftHits = 0;
+        let checked = 0;
+        for (const r of sampleRows) {
+          for (let offset = 0; offset < 7 && c + offset < r.length; offset++) {
+            const cell = String(r[c + offset] || '').trim();
+            if (cell !== '') {
+              checked++;
+              if (this.isLikelyShiftCell(cell)) {
+                shiftHits++;
+              }
+            }
+          }
+        }
+        // Check that column c itself contains shift codes (not names or role labels)
+        const colHasShifts = sampleRows.some((r) => this.isLikelyShiftCell(r[c]));
+        if (colHasShifts && checked > 0 && shiftHits / checked >= 0.65) {
+          detectedStartCol = c;
+          break;
+        }
+      }
+
+      if (detectedStartCol === -1) {
+        detectedStartCol = maxCols >= daysInMonth + 2 ? 2 : 1;
+      }
+
       dayColMap = [];
       for (let d = 1; d <= daysInMonth; d++) {
-        dayColMap.push({ colIdx: d + 1, day: d });
+        dayColMap.push({ colIdx: detectedStartCol + (d - 1), day: d });
       }
     }
 
-    // Intelligently detect which column holds Nurse Names:
-    // 1. First look for an explicit header label (e.g., "NAMA", "NAMA PERAWAT", "NURSE", "NAMA STAF")
+    // Intelligently detect which column holds Staff Names:
+    const maxNameScanCol = Math.min(dayColMap[0]?.colIdx ?? 5, 6);
     let detectedNameColIdx = -1;
     for (let r = 0; r <= Math.max(headerRowIdx, 4); r++) {
       const row = rows[r];
       if (!row) continue;
-      for (let c = 0; c < Math.min(row.length, 6); c++) {
+      for (let c = 0; c < Math.min(row.length, Math.max(maxNameScanCol, 2)); c++) {
         const cell = String(row[c] || '').trim().toLowerCase();
         if (
           cell === 'nama' ||
           cell === 'nama perawat' ||
+          cell === 'nama dokter' ||
           cell === 'nama petugas' ||
           cell === 'nama staf' ||
           cell === 'nama staff' ||
           cell === 'nurse' ||
           cell === 'nama lengkap' ||
-          cell === 'nama karyawan'
+          cell === 'nama karyawan' ||
+          cell.includes('nama')
         ) {
           detectedNameColIdx = c;
           break;
@@ -445,14 +622,14 @@ export class ScheduleImportService {
       if (detectedNameColIdx !== -1) break;
     }
 
-    // 2. If no explicit header label, probe columns 0 to 4 to find which column
-    // matches the most registered nurses in `nurses`
+    // 2. If no explicit header label, probe columns before dayColMap[0] to find which column
+    // matches the most registered staff in `nurses`
     if (detectedNameColIdx === -1) {
       let maxMatches = 0;
-      let bestCol = 1;
-      for (let c = 0; c < Math.min(rows[0]?.length || 4, 5); c++) {
+      let bestCol = maxNameScanCol > 1 ? 1 : 0;
+      for (let c = 0; c < Math.max(maxNameScanCol, 2); c++) {
         let matchCount = 0;
-        for (let r = headerRowIdx + 1; r < rows.length; r++) {
+        for (let r = dataStartRowIdx; r < rows.length; r++) {
           const cell = String(rows[r]?.[c] || '').trim();
           if (cell && this.matchNurse(cell, nurses)) {
             matchCount++;
@@ -462,6 +639,11 @@ export class ScheduleImportService {
           maxMatches = matchCount;
           bestCol = c;
         }
+      }
+      // If column 0 has mostly numbers (No 1,2,3) and column 1 has names, prefer column 1
+      if (maxMatches === 0 && maxNameScanCol >= 2) {
+        const col0Numeric = rows.slice(dataStartRowIdx, dataStartRowIdx + 5).filter((r) => !isNaN(Number(String(r?.[0] || '').trim()))).length;
+        bestCol = col0Numeric >= 2 ? 1 : 0;
       }
       detectedNameColIdx = bestCol;
     }
@@ -476,14 +658,25 @@ export class ScheduleImportService {
 
     const shiftCounts = { pagi: 0, siang: 0, libur: 0, cuti: 0, sakit: 0, other: 0 };
 
-    // Process data rows below header
-    for (let r = headerRowIdx + 1; r < rows.length; r++) {
+    // Process data rows
+    for (let r = dataStartRowIdx; r < rows.length; r++) {
       const row = rows[r];
       if (!row || row.length === 0) continue;
 
+      const scanLimit = Math.max(maxNameScanCol, 4);
+      const rowPrefixText = row.slice(0, scanLimit).map((c) => String(c || '').trim().toLowerCase()).join(' ');
+      const hasAnyShiftInDays = dayColMap.some(({ colIdx }) => this.isLikelyShiftCell(row[colIdx]));
+
       // Skip summary, footer, signature, recap, or ratio rows
-      const rowPrefixText = row.slice(0, 8).map((c) => String(c || '').trim().toLowerCase()).join(' ');
+      // Note: Do NOT skip a valid staff row just because Jabatan column says "Kepala Ruangan"
+      const isSignatureFooter =
+        rowPrefixText.includes('mengetahui') ||
+        rowPrefixText.includes('tanda tangan') ||
+        rowPrefixText.includes('direktur') ||
+        (rowPrefixText.includes('kepala ruangan') && !hasAnyShiftInDays);
+
       if (
+        isSignatureFooter ||
         rowPrefixText.includes('total') ||
         rowPrefixText.includes('jumlah') ||
         rowPrefixText.includes('rekap') ||
@@ -498,27 +691,17 @@ export class ScheduleImportService {
         rowPrefixText.includes('statistik') ||
         rowPrefixText.includes('ringkasan') ||
         rowPrefixText.includes('summary') ||
-        rowPrefixText.includes('mengetahui') ||
-        rowPrefixText.includes('kepala ruangan') ||
-        rowPrefixText.includes('tanda tangan') ||
-        rowPrefixText.includes('direktur') ||
-        row.slice(0, 8).some((c) => isRecapOrSummaryIdentifier(c) || isBedOrMachineIdentifier(c))
+        row.slice(0, scanLimit).some((c) => isRecapOrSummaryIdentifier(c) || isBedOrMachineIdentifier(c))
       ) {
         continue;
       }
 
-      // Detect if this row has KATIM / KARU role indicated in any leading cell
-      const hasLeaderRole = row.slice(0, 5).some((c) => {
-        const val = String(c || '').trim().toUpperCase();
-        return val === 'KATIM' || val === 'KARU' || val === 'PJ' || val === 'PJ SHIFT';
-      });
-
-      // Find nurse name accurately:
-      // Priority A: Check if any cell in cols 0..4 matches an existing registered nurse
+      // Find staff name accurately:
+      // Priority A: Check if any leading cell matches an existing registered staff member
       let matchedNurse: Nurse | null = null;
       let rawName = '';
 
-      for (let c = 0; c < Math.min(row.length, 5); c++) {
+      for (let c = 0; c < Math.min(row.length, Math.max(scanLimit, 3)); c++) {
         const cell = String(row[c] || '').trim();
         if (
           !cell ||
@@ -537,7 +720,7 @@ export class ScheduleImportService {
         }
       }
 
-      // Priority B: If no existing nurse was matched, check the detected name column
+      // Priority B: If no existing staff was matched, check the detected name column
       if (!matchedNurse) {
         const colCell = String(row[detectedNameColIdx] || '').trim();
         if (
@@ -550,8 +733,8 @@ export class ScheduleImportService {
         ) {
           rawName = colCell;
         } else {
-          // Scan cols 0..4 for any plausible person name (not in non-nurse wordlist, not numeric)
-          for (let c = 0; c < Math.min(row.length, 5); c++) {
+          // Scan leading cols for any plausible person name
+          for (let c = 0; c < Math.min(row.length, Math.max(scanLimit, 3)); c++) {
             const cell = String(row[c] || '').trim();
             if (
               cell &&
@@ -580,11 +763,12 @@ export class ScheduleImportService {
           continue;
         }
 
-        // Try matching with the found rawName
         matchedNurse = this.matchNurse(rawName, workingNurses);
       }
 
-      // If still not matched, check if rawName is a legitimate nurse name (never bed/machine/rekap)
+      const detectedRole = this.detectRowRole(row, rawName || matchedNurse?.name || '');
+
+      // If still not matched, register new staff entry cleanly (including Doctors, Karu, Katim, Pelaksana)
       if (!matchedNurse) {
         if (
           isRecapOrSummaryIdentifier(rawName) ||
@@ -593,12 +777,14 @@ export class ScheduleImportService {
         ) {
           continue;
         }
+        const assignedTempId = nextNurseId++;
         matchedNurse = {
-          id: nextNurseId++,
+          id: assignedTempId,
+          staffRole: detectedRole.staffRole,
           name: rawName,
           nip: '',
           phone: '',
-          role: hasLeaderRole ? 'KATIM' : 'PELAKSANA',
+          role: detectedRole.nurseRole,
           isActive: true,
           defaultOffDay: null,
           skillLevel: 'Senior',
@@ -606,12 +792,24 @@ export class ScheduleImportService {
         };
         workingNurses.push(matchedNurse);
         newNursesCreated.push(matchedNurse);
-      } else if (hasLeaderRole && matchedNurse.role !== 'KATIM' && matchedNurse.role !== 'KARU') {
-        // Upgrade role if marked as KATIM in import file
+      } else if (
+        matchedNurse.staffRole !== 'dokter' &&
+        detectedRole.nurseRole === 'KATIM' &&
+        matchedNurse.role !== 'KATIM' &&
+        matchedNurse.role !== 'KARU'
+      ) {
         matchedNurse.role = 'KATIM';
       }
 
       matchedNurseIds.add(matchedNurse.id);
+
+      const effectiveStaffRole: UserRole =
+        matchedNurse.staffRole ||
+        (matchedNurse.role === 'KARU'
+          ? 'kepala_ruangan'
+          : matchedNurse.role === 'KATIM'
+            ? 'pj_shift'
+            : 'perawat');
 
       // Process each day column
       dayColMap.forEach(({ colIdx, day }) => {
@@ -621,45 +819,59 @@ export class ScheduleImportService {
         const shiftType = this.normalizeShiftCode(rawCode);
 
         // Update counts
-        if (shiftType === 'PAGI') shiftCounts.pagi++;
-        else if (shiftType === 'SIANG') shiftCounts.siang++;
-        else if (shiftType === 'LIBUR') shiftCounts.libur++;
-        else if (shiftType === 'CUTI') shiftCounts.cuti++;
-        else if (shiftType === 'SAKIT') shiftCounts.sakit++;
-        else shiftCounts.other++;
+        if (shiftType === 'pagi_siang') {
+          shiftCounts.pagi++;
+          shiftCounts.siang++;
+        } else if (shiftType === 'PAGI') {
+          shiftCounts.pagi++;
+        } else if (shiftType === 'SIANG') {
+          shiftCounts.siang++;
+        } else if (shiftType === 'LIBUR') {
+          shiftCounts.libur++;
+        } else if (shiftType === 'CUTI') {
+          shiftCounts.cuti++;
+        } else if (shiftType === 'SAKIT' || shiftType === 'izin') {
+          shiftCounts.sakit++;
+        } else {
+          shiftCounts.other++;
+        }
 
         const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const assignmentId = `asg-${dateStr}-${matchedNurse.id}`;
+        const assignmentId = `asg-${dateStr}-${matchedNurse!.id}`;
 
         const assignment: ShiftAssignment = {
           id: assignmentId,
           date: dateStr,
           shiftType,
-          nurseId: matchedNurse.id,
-          nurseName: matchedNurse.name,
-          nursePhone: matchedNurse.phone || '',
-          assignedMachineIds: [], // will be filled if autoAllocateMachines is true
-          isLeader: matchedNurse.role === 'KATIM' || matchedNurse.role === 'KARU',
+          nurseId: matchedNurse!.id,
+          employeeId: matchedNurse!.employeeId,
+          staffRole: effectiveStaffRole,
+          nurseName: matchedNurse!.name,
+          nursePhone: matchedNurse!.phone || '',
+          assignedMachineIds: [],
+          isLeader: matchedNurse!.role === 'KATIM' || matchedNurse!.role === 'KARU',
           isWhatsAppSent: false,
           notes: rawCode && rawCode !== SHIFT_TYPE_INFO[shiftType]?.code ? `Import: ${rawCode}` : '',
-          specialDuty: matchedNurse.specialDuty || null,
+          specialDuty: matchedNurse!.specialDuty || null,
         };
 
         assignments.push(assignment);
 
-        // Add to preview (sample first 60 items for fast rendering)
-        if (previewList.length < 60) {
+        // Add to preview (sample up to 120 items for clear all-staff visibility)
+        if (previewList.length < 120) {
           previewList.push({
             date: dateStr,
-            nurseId: matchedNurse.id,
-            nurseName: matchedNurse.name,
-            nursePhone: matchedNurse.phone,
+            nurseId: matchedNurse!.id,
+            employeeId: matchedNurse!.employeeId,
+            staffRole: effectiveStaffRole,
+            nurseName: matchedNurse!.name,
+            nursePhone: matchedNurse!.phone,
             shiftType,
             rawShiftCode: rawCode || '-',
             assignedMachineIds: [],
             isLeader: assignment.isLeader,
             notes: assignment.notes,
-            isMatched: true,
+            isMatched: !newNursesCreated.some((nn) => nn.id === matchedNurse!.id),
           });
         }
       });
@@ -668,7 +880,7 @@ export class ScheduleImportService {
     if (assignments.length === 0) {
       return {
         isSuccess: false,
-        message: 'Tidak ditemukan data perawat atau jadwal yang cocok. Periksa apakah nama perawat di file sesuai dengan daftar staf HD.',
+        message: 'Tidak ditemukan data staff atau jadwal yang cocok. Pastikan kolom nama staff dan kode shift (P, S, L, C, Skt, P+S) terbaca dengan benar.',
         monthString: targetMonth,
         totalRows: rows.length,
         detectedNursesCount: matchedNurseIds.size,
@@ -681,22 +893,31 @@ export class ScheduleImportService {
       };
     }
 
-    // If auto allocation is enabled, allocate fair machines across the month
+    // If auto allocation is enabled, allocate fair machines across the month ONLY for nursing staff (exclude doctors)
     let finalAssignments = assignments;
     if (autoAllocateMachines) {
-      finalAssignments = FairSchedulerEngine.reallocateMonthlyMachinesPreservingShifts(
-        targetMonth,
-        assignments,
-        workingNurses,
-        machines,
-        { rotateBays: true, consecutiveIsolationProtection: true }
-      );
+      const doctorAssignments = assignments.filter((a) => a.staffRole === 'dokter');
+      const nurseAssignments = assignments.filter((a) => a.staffRole !== 'dokter');
+      const nonDoctorNurses = workingNurses.filter((n) => n.staffRole !== 'dokter');
+
+      const allocatedNurseAssignments =
+        nurseAssignments.length > 0
+          ? FairSchedulerEngine.reallocateMonthlyMachinesPreservingShifts(
+              targetMonth,
+              nurseAssignments,
+              nonDoctorNurses,
+              machines,
+              { rotateBays: true, consecutiveIsolationProtection: true }
+            )
+          : [];
+
+      finalAssignments = [...allocatedNurseAssignments, ...doctorAssignments];
     }
 
     return {
       isSuccess: true,
-      message: `Berhasil mengimpor jadwal untuk ${matchedNurseIds.size} perawat (${assignments.length} entri shift).${
-        newNursesCreated.length > 0 ? ` Termasuk ${newNursesCreated.length} perawat baru didaftarkan.` : ''
+      message: `Berhasil memproses jadwal untuk ${matchedNurseIds.size} staff (${assignments.length} entri shift).${
+        newNursesCreated.length > 0 ? ` Termasuk ${newNursesCreated.length} staff baru akan ditambahkan.` : ''
       }`,
       monthString: targetMonth,
       totalRows: rows.length,
@@ -950,7 +1171,63 @@ export class ScheduleImportService {
   }
 
   /**
-   * Parses Raw CSV / TSV text (e.g. pasted directly from clipboard).
+   * Parses delimited text (TSV from Google Sheets / Excel clipboard, CSV, or Semicolon CSV)
+   * while preserving quotes, commas inside titles, and trailing empty cells.
+   */
+  private static parseDelimitedText(text: string, delimiter: string): string[][] {
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentCell = '';
+    let inQuotes = false;
+
+    const cleanText = text.replace(/^\uFEFF/, ''); // Strip UTF-8 BOM if present
+
+    for (let i = 0; i < cleanText.length; i++) {
+      const ch = cleanText[i];
+      const next = cleanText[i + 1];
+
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          currentCell += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          currentCell += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delimiter) {
+          currentRow.push(currentCell.trim());
+          currentCell = '';
+        } else if (ch === '\r' && next === '\n') {
+          currentRow.push(currentCell.trim());
+          rows.push(currentRow);
+          currentRow = [];
+          currentCell = '';
+          i++;
+        } else if (ch === '\n' || ch === '\r') {
+          currentRow.push(currentCell.trim());
+          rows.push(currentRow);
+          currentRow = [];
+          currentCell = '';
+        } else {
+          currentCell += ch;
+        }
+      }
+    }
+
+    if (currentCell.length > 0 || currentRow.length > 0) {
+      currentRow.push(currentCell.trim());
+      rows.push(currentRow);
+    }
+
+    return rows;
+  }
+
+  /**
+   * Parses Raw CSV / TSV text (e.g. pasted directly from Google Sheets or Excel clipboard).
    */
   static async parseCsvOrTsvText(
     text: string,
@@ -962,7 +1239,7 @@ export class ScheduleImportService {
     if (!text || !text.trim()) {
       return {
         isSuccess: false,
-        message: 'Teks CSV / TSV kosong.',
+        message: 'Teks salinan jadwal masih kosong.',
         monthString: targetMonth,
         totalRows: 0,
         detectedNursesCount: 0,
@@ -974,21 +1251,13 @@ export class ScheduleImportService {
       };
     }
 
-    const XLSX = await getXLSX();
-
-    // Determine delimiter (Tab or Comma or Semicolon)
-    const firstLine = text.split('\n')[0] || '';
+    // Determine delimiter (Google Sheets / Excel copy-paste always uses Tab '\t')
+    const sampleLines = text.split(/\r?\n/).slice(0, 5).join('\n');
     let delimiter = ',';
-    if (firstLine.includes('\t')) delimiter = '\t';
-    else if (firstLine.includes(';') && !firstLine.includes(',')) delimiter = ';';
+    if (sampleLines.includes('\t')) delimiter = '\t';
+    else if (sampleLines.includes(';') && !sampleLines.includes(',')) delimiter = ';';
 
-    const workbook = XLSX.read(text, { type: 'string', raw: true });
-    const sheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[sheetName];
-    const rawRows: (string | number | undefined | null)[][] = XLSX.utils.sheet_to_json(worksheet, {
-      header: 1,
-      defval: '',
-    });
+    const rawRows = this.parseDelimitedText(text, delimiter);
 
     return this.parseRawMatrixOrList(rawRows, targetMonth, nurses, machines, autoAllocateMachines);
   }
@@ -1005,20 +1274,28 @@ export class ScheduleImportService {
     const daysInMonth = new Date(year, month, 0).getDate();
 
     // 1. Headers
-    const headers = ['No', 'Nama Perawat', 'NIP', 'Peran'];
+    const headers = ['No', 'Nama Staff', 'NIP', 'Peran'];
     for (let d = 1; d <= daysInMonth; d++) {
       headers.push(String(d));
     }
 
-    // 2. Rows with prefilled nurse list
+    // 2. Rows with prefilled staff list
     const dataRows: (string | number)[][] = [headers];
 
     activeNurses.forEach((nurse, idx) => {
+      const roleLabel =
+        nurse.staffRole === 'dokter'
+          ? 'Dokter'
+          : nurse.role === 'KARU'
+            ? 'Karu'
+            : nurse.role === 'KATIM'
+              ? 'Katim'
+              : 'Pelaksana';
       const row: (string | number)[] = [
         idx + 1,
         nurse.name,
         nurse.nip || '-',
-        nurse.role === 'KARU' ? 'Karu' : nurse.role === 'KATIM' ? 'Katim' : 'Pelaksana',
+        roleLabel,
       ];
 
       // Sample mock rotation (P, S, L, P, S, L)

@@ -805,46 +805,48 @@ export const MachineView: React.FC<MachineViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Top Header */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl p-3.5 sm:p-5 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h2 className="text-lg font-bold text-slate-900">
-              Pengelolaan &amp; Pembagian Mesin Hemodialisa
+          <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              Pembagian Mesin HD
             </h2>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold border border-teal-200">
-              {machines.length} Total Mesin HD
+            <span className="text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold border border-teal-200">
+              {machines.length} Mesin HD
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
             Plotting perawat per shift, fitur <strong>Matikan Mesin per Shift</strong>, dan <strong>Alokasi Mesin Isolasi untuk Tugas CITO</strong>.
           </p>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl self-start sm:self-auto border border-slate-200">
+        <div className="grid grid-cols-2 sm:flex items-center bg-slate-100 p-1 rounded-xl w-full sm:w-auto border border-slate-200 gap-1 sm:gap-0">
           <button
             onClick={() => setActiveSubTab('plotting')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
+            className={`px-3 py-2 sm:py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1.5 cursor-pointer ${
               activeSubTab === 'plotting'
                 ? 'bg-white text-teal-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Plotting &amp; Kontrol Shift</span>
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Plotting Shift</span>
+            <span className="hidden sm:inline">Plotting &amp; Kontrol Shift</span>
           </button>
           <button
             onClick={() => setActiveSubTab('inventory')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
+            className={`px-3 py-2 sm:py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1.5 cursor-pointer ${
               activeSubTab === 'inventory'
                 ? 'bg-white text-teal-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Wrench className="w-3.5 h-3.5" />
-            <span>Master Data Mesin HD</span>
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Master Mesin</span>
+            <span className="hidden sm:inline">Master Data Mesin HD</span>
           </button>
         </div>
       </div>
@@ -852,85 +854,91 @@ export const MachineView: React.FC<MachineViewProps> = ({
       {activeSubTab === 'plotting' ? (
         <div className="space-y-4">
           {/* Date & Shift Filter Bar */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                  Pilih Tanggal:
-                </label>
-                <div className="flex items-center space-x-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 text-xs font-semibold h-[38px]">
+          <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-end justify-between gap-3 sm:gap-4">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2.5 sm:gap-3 w-full">
+              <div className="flex items-end gap-2 w-full sm:w-auto">
+                <div className="flex-1 sm:flex-initial">
+                  <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                    Pilih Tanggal:
+                  </label>
+                  <div className="flex items-center justify-between sm:justify-start space-x-1 sm:space-x-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2 text-xs font-semibold h-[38px]">
+                    <button
+                      onClick={() => {
+                        const d = new Date(selectedDate + 'T00:00:00');
+                        d.setDate(d.getDate() - 1);
+                        const yyyy = d.getFullYear();
+                        const mm = String(d.getMonth() + 1).padStart(2, '0');
+                        const dd = String(d.getDate()).padStart(2, '0');
+                        updateDate(`${yyyy}-${mm}-${dd}`);
+                      }}
+                      className="p-1.5 hover:bg-slate-200 rounded-lg text-slate-600 transition cursor-pointer"
+                      title="Hari Sebelumnya"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="flex items-center space-x-1">
+                      <Calendar className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                      <input
+                        type="date"
+                        value={selectedDate}
+                        onChange={(e) => updateDate(e.target.value)}
+                        className="bg-transparent border-none text-slate-800 focus:outline-hidden text-xs font-bold cursor-pointer"
+                      />
+                    </div>
+                    <button
+                      onClick={() => {
+                        const d = new Date(selectedDate + 'T00:00:00');
+                        d.setDate(d.getDate() + 1);
+                        const yyyy = d.getFullYear();
+                        const mm = String(d.getMonth() + 1).padStart(2, '0');
+                        const dd = String(d.getDate()).padStart(2, '0');
+                        updateDate(`${yyyy}-${mm}-${dd}`);
+                      }}
+                      className="p-1.5 hover:bg-slate-200 rounded-lg text-slate-600 transition cursor-pointer"
+                      title="Hari Berikutnya"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="self-end shrink-0">
                   <button
-                    onClick={() => {
-                      const d = new Date(selectedDate + 'T00:00:00');
-                      d.setDate(d.getDate() - 1);
-                      const yyyy = d.getFullYear();
-                      const mm = String(d.getMonth() + 1).padStart(2, '0');
-                      const dd = String(d.getDate()).padStart(2, '0');
-                      updateDate(`${yyyy}-${mm}-${dd}`);
-                    }}
-                    className="p-1 hover:bg-slate-200 rounded-lg text-slate-600 transition cursor-pointer"
-                    title="Hari Sebelumnya"
+                    onClick={() => updateDate(getTodayDateString())}
+                    className="px-3 h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
+                    title="Tampilkan Hari Ini"
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <Calendar className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                  <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={(e) => updateDate(e.target.value)}
-                    className="bg-transparent border-none text-slate-800 focus:outline-hidden text-xs font-bold cursor-pointer"
-                  />
-                  <button
-                    onClick={() => {
-                      const d = new Date(selectedDate + 'T00:00:00');
-                      d.setDate(d.getDate() + 1);
-                      const yyyy = d.getFullYear();
-                      const mm = String(d.getMonth() + 1).padStart(2, '0');
-                      const dd = String(d.getDate()).padStart(2, '0');
-                      updateDate(`${yyyy}-${mm}-${dd}`);
-                    }}
-                    className="p-1 hover:bg-slate-200 rounded-lg text-slate-600 transition cursor-pointer"
-                    title="Hari Berikutnya"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    Hari Ini
                   </button>
                 </div>
               </div>
 
-              <div className="self-end">
-                <button
-                  onClick={() => updateDate(getTodayDateString())}
-                  className="px-3 h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
-                  title="Tampilkan Hari Ini"
-                >
-                  Hari Ini
-                </button>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+              <div className="w-full sm:w-auto">
+                <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
                   Pilih Shift Kerja:
                 </label>
-                <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 h-[38px]">
+                <div className="grid grid-cols-2 sm:flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 h-[38px] w-full sm:w-auto">
                   <button
                     onClick={() => setSelectedShift('pagi')}
-                    className={`px-3 h-full rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
+                    className={`px-2.5 sm:px-3 h-full rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
                       selectedShift === 'pagi'
                         ? 'bg-emerald-600 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Shift Pagi (07:00 - 14:00)
+                    <span className="sm:hidden">Pagi (07-14)</span>
+                    <span className="hidden sm:inline">Shift Pagi (07:00 - 14:00)</span>
                   </button>
                   <button
                     onClick={() => setSelectedShift('siang')}
-                    className={`px-3 h-full rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
+                    className={`px-2.5 sm:px-3 h-full rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
                       selectedShift === 'siang'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Shift Siang (13:30 - 20:30)
+                    <span className="sm:hidden">Siang (13:30-20:30)</span>
+                    <span className="hidden sm:inline">Shift Siang (13:30 - 20:30)</span>
                   </button>
                 </div>
               </div>
@@ -999,24 +1007,25 @@ export const MachineView: React.FC<MachineViewProps> = ({
                   return (
                     <div
                       key={`zone-card-${zoneConfig?.id || zoneName}`}
-                      className={`rounded-2xl p-5 border ${
+                      className={`rounded-2xl p-3.5 sm:p-5 border ${
                         isIsolation
                           ? 'bg-amber-50/40 border-amber-200'
                           : 'bg-white border-slate-200'
                       } shadow-xs`}
                     >
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-200/60 mb-4">
-                        <div className="flex items-center space-x-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-200/60 mb-3.5 sm:mb-4">
+                        <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                           <div
-                            className={`w-3 h-3 rounded-full ${
+                            className={`w-3 h-3 rounded-full shrink-0 ${
                               isIsolation ? 'bg-amber-500' : 'bg-teal-500'
                             }`}
                           ></div>
                           <h3 className="font-bold text-slate-900 text-sm">{zoneName}</h3>
                           {isIsolation && (
                             <span className="text-[10px] uppercase tracking-wider font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                              <ShieldAlert className="w-3 h-3 text-amber-700" />
-                              <span>Kewaspadaan Khusus • Isolasi (Target CITO)</span>
+                              <ShieldAlert className="w-3 h-3 text-amber-700 shrink-0" />
+                              <span className="sm:hidden">Isolasi (CITO)</span>
+                              <span className="hidden sm:inline">Kewaspadaan Khusus • Isolasi (Target CITO)</span>
                             </span>
                           )}
                           {zoneConfig?.description && (
@@ -1025,7 +1034,7 @@ export const MachineView: React.FC<MachineViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center justify-between sm:justify-end gap-2">
                           <span className="text-xs text-slate-500 font-medium">
                             {zoneMachines.length} Mesin
                           </span>
@@ -1041,7 +1050,7 @@ export const MachineView: React.FC<MachineViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleOpenAreaPowerModal(zoneName, zoneMachines.map((m) => m.id))}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer ${
                                   isAllZoneOff
                                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                     : isZonePartial
@@ -1063,7 +1072,7 @@ export const MachineView: React.FC<MachineViewProps> = ({
                                 ) : (
                                   <>
                                     <PowerOff className="w-3.5 h-3.5" />
-                                    <span>Matikan Semua Mesin</span>
+                                    <span>Matikan Semua</span>
                                   </>
                                 )}
                               </button>
@@ -1072,7 +1081,7 @@ export const MachineView: React.FC<MachineViewProps> = ({
                         </div>
                       </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                       {zoneMachines.map((machine) => {
                         const assignment = findAssignmentForMachine(machine);
                         const assignedNurse = employees.find(

@@ -4,6 +4,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import type {
   UserAccount,
   ShiftSchedule,
@@ -172,19 +173,42 @@ function resolveSupabaseUrl(raw?: string): string {
   return DEFAULT_SUPABASE_URL;
 }
 
+let cachedExportPath: string | null | undefined = undefined;
+let cachedExportCounts: any | null | undefined = undefined;
+
 function resolveExportPath(): string | null {
+  if (cachedExportPath !== undefined) return cachedExportPath;
   const candidates = [
     path.join(process.cwd(), 'supabase', 'firestore-export.json'),
     path.join(process.cwd(), '..', 'supabase', 'firestore-export.json'),
   ];
   for (const p of candidates) {
     try {
-      if (fs.existsSync(p)) return p;
+      if (fs.existsSync(p)) {
+        cachedExportPath = p;
+        return p;
+      }
     } catch {
       // ignore
     }
   }
+  cachedExportPath = null;
   return null;
+}
+
+function getCachedExportCounts(): any | null {
+  if (cachedExportCounts !== undefined) return cachedExportCounts;
+  const exportPath = resolveExportPath();
+  if (!exportPath) {
+    cachedExportCounts = null;
+    return null;
+  }
+  try {
+    cachedExportCounts = JSON.parse(fs.readFileSync(exportPath, 'utf8')).counts || null;
+  } catch {
+    cachedExportCounts = null;
+  }
+  return cachedExportCounts;
 }
 
 export const SUPABASE_URL = resolveSupabaseUrl(process.env.SUPABASE_URL);
@@ -317,14 +341,63 @@ function chunkArray<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
-async function fetchAllRows<T = any>(client: SupabaseClient, table: string, orderCol?: string): Promise<T[]> {
-  const all: T[] = [];
+async function fetchAllRows<T = any>(
+  client: SupabaseClient,
+  table: string,
+  orderCol?: string,
+  selectCols: string = '*'
+): Promise<T[]> {
   const pageSize = 1000;
-  let from = 0;
+  let firstQuery = client
+    .from(table)
+    .select(selectCols, { count: 'exact' })
+    .range(0, pageSize - 1);
+  if (orderCol) {
+    firstQuery = firstQuery.order(orderCol, { ascending: true });
+    if (orderCol !== 'id') {
+      firstQuery = firstQuery.order('id', { ascending: true });
+    }
+  }
+
+  const { data: firstData, count, error: firstError } = await firstQuery;
+  if (firstError) throw firstError;
+  if (!firstData || firstData.length === 0) return [];
+
+  if (firstData.length < pageSize) {
+    return firstData as T[];
+  }
+
+  if (typeof count === 'number' && count > firstData.length) {
+    const pagePromises: Promise<T[]>[] = [];
+    for (let from = pageSize; from < count; from += pageSize) {
+      const fetchPage = async (): Promise<T[]> => {
+        let q = client.from(table).select(selectCols).range(from, from + pageSize - 1);
+        if (orderCol) {
+          q = q.order(orderCol, { ascending: true });
+          if (orderCol !== 'id') {
+            q = q.order('id', { ascending: true });
+          }
+        }
+        const { data, error } = await q;
+        if (error) throw error;
+        return (data || []) as T[];
+      };
+      pagePromises.push(fetchPage());
+    }
+    const remainingPages = await Promise.all(pagePromises);
+    return [firstData as T[], ...remainingPages].flat();
+  }
+
+  // Fallback sequential pagination if count was omitted
+  const all: T[] = [...(firstData as T[])];
+  let from = pageSize;
   while (true) {
-    let query = client.from(table).select('*').range(from, from + pageSize - 1);
+    let query = client.from(table).select(selectCols).range(from, from + pageSize - 1);
     if (orderCol) {
       query = query.order(orderCol, { ascending: true });
+      if (orderCol !== 'id') {
+        query = query.order('id', { ascending: true });
+      }
     }
     const { data, error } = await query;
     if (error) throw error;
@@ -451,18 +524,24 @@ function mapSettingsRow(row: any): AppSettings {
 
 async function upsertBatch(client: SupabaseClient, table: string, rows: any[]) {
   if (rows.length === 0) return;
-  for (const batch of chunkArray(rows, 400)) {
-    const { error } = await client.from(table).upsert(batch, { onConflict: 'id' });
-    if (error) throw error;
-  }
+  const chunks = chunkArray(rows, 500);
+  await Promise.all(
+    chunks.map(async (batch) => {
+      const { error } = await client.from(table).upsert(batch, { onConflict: 'id' });
+      if (error) throw error;
+    })
+  );
 }
 
 async function deleteByIds(client: SupabaseClient, table: string, ids: string[]) {
   if (ids.length === 0) return;
-  for (const batch of chunkArray(ids, 400)) {
-    const { error } = await client.from(table).delete().in('id', batch);
-    if (error) throw error;
-  }
+  const chunks = chunkArray(ids, 500);
+  await Promise.all(
+    chunks.map(async (batch) => {
+      const { error } = await client.from(table).delete().in('id', batch);
+      if (error) throw error;
+    })
+  );
 }
 
 async function seedFromExportOrInitial(client: SupabaseClient, force = false): Promise<{ seeded: boolean; counts?: any }> {
@@ -623,15 +702,7 @@ export function createApiApp(): Express {
 
   // Health & migration readiness check (never leaks secrets)
   app.get('/api/health', async (_req, res) => {
-    const exportPath = resolveExportPath();
-    let exportCounts: any = null;
-    if (exportPath) {
-      try {
-        exportCounts = JSON.parse(fs.readFileSync(exportPath, 'utf8')).counts || null;
-      } catch {
-        exportCounts = null;
-      }
-    }
+    const exportCounts = getCachedExportCounts();
 
     if (!supabase) {
       return res.json({
@@ -687,23 +758,61 @@ export function createApiApp(): Express {
     }
   });
 
-  // Full dataset bootstrap from Supabase
-  app.get('/api/bootstrap', async (_req, res) => {
+  // Full dataset bootstrap from Supabase (parallelized & gzip-compressed)
+  app.get('/api/bootstrap', async (req, res) => {
     const client = requireSupabase(res);
     if (!client) return;
 
-    try {
-      await seedFromExportOrInitial(client, false);
-
-      const [empRows, schRows, machRows, zoneRows, assignRows, taskRows, settingRows] = await Promise.all([
-        fetchAllRows(client, 'employees', 'id'),
-        fetchAllRows(client, 'schedules', 'date'),
-        fetchAllRows(client, 'machines', 'code'),
-        fetchAllRows(client, 'zones', 'order_num'),
-        fetchAllRows(client, 'machine_assignments', 'date'),
-        fetchAllRows(client, 'special_tasks', 'date'),
-        fetchAllRows(client, 'app_settings', 'id'),
+    const fetchBootstrapTables = () =>
+      Promise.all([
+        fetchAllRows(
+          client,
+          'employees',
+          'id',
+          'id,username,name,nickname,gender,role,nip,phone,email,status,specialization,skill_level,special_duty,is_active,created_at'
+        ),
+        fetchAllRows(
+          client,
+          'schedules',
+          'date',
+          'id,employee_id,date,shift,note,is_custom_override'
+        ),
+        fetchAllRows(
+          client,
+          'machines',
+          'code',
+          'id,code,name,brand,model,zone,status,serial_number,last_maintenance,notes,bay,category,brand_model,operational_shift,status_pagi,status_siang'
+        ),
+        fetchAllRows(client, 'zones', 'order_num', 'id,name,type,order_num,description'),
+        fetchAllRows(
+          client,
+          'machine_assignments',
+          'date',
+          'id,date,shift,machine_id,nurse_id,is_off,off_reason,patient_name,medical_record_no,target_uf,dialyzer_type,notes'
+        ),
+        fetchAllRows(
+          client,
+          'special_tasks',
+          'date',
+          'id,title,description,assigned_to_id,employee_id,assigned_by_name,date,shift,priority,status,category,created_at,completed_at,completion_notes'
+        ),
+        fetchAllRows(
+          client,
+          'app_settings',
+          'id',
+          'id,hospital_name,room_name,head_nurse_name,head_nurse_phone,min_nurses_per_shift,max_consecutive_work_days,last_sync_timestamp,last_sync_status'
+        ),
       ]);
+
+    try {
+      let [empRows, schRows, machRows, zoneRows, assignRows, taskRows, settingRows] = await fetchBootstrapTables();
+
+      if (empRows.length === 0) {
+        const seedRes = await seedFromExportOrInitial(client, false);
+        if (seedRes.seeded) {
+          [empRows, schRows, machRows, zoneRows, assignRows, taskRows, settingRows] = await fetchBootstrapTables();
+        }
+      }
 
       const employees = empRows
         .map(mapEmployeeRowToClient)
@@ -721,7 +830,7 @@ export function createApiApp(): Express {
         .filter((t) => t.assignedToId && !isRecapOrSummaryIdentifier(t.assignedToId));
       const settings = settingRows[0] ? mapSettingsRow(settingRows[0]) : INITIAL_SETTINGS;
 
-      return res.json({
+      const payload = {
         employees,
         schedules,
         machines,
@@ -729,7 +838,24 @@ export function createApiApp(): Express {
         machineAssignments,
         specialTasks,
         settings,
-      });
+      };
+
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      if (acceptEncoding.includes('gzip')) {
+        const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+        zlib.gzip(jsonBuf, { level: 6 }, (gzErr, gzBuf) => {
+          if (gzErr) {
+            return res.json(payload);
+          }
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          return res.status(200).send(gzBuf);
+        });
+        return;
+      }
+
+      return res.json(payload);
     } catch (err: any) {
       const classified = classifySupabaseError(err);
       console.warn('Bootstrap error:', classified.message);
@@ -746,7 +872,7 @@ export function createApiApp(): Express {
     if (!list) return res.status(400).json({ error: 'Payload employees tidak valid.' });
 
     try {
-      const existingRows = await fetchAllRows(client, 'employees');
+      const existingRows = await fetchAllRows(client, 'employees', 'id', 'id,password_hash');
       const existingHashMap = new Map<string, string>(
         existingRows.map((r: any) => [r.id, r.password_hash])
       );
@@ -823,7 +949,12 @@ export function createApiApp(): Express {
     if (!list) return res.status(400).json({ error: 'Payload schedules tidak valid.' });
 
     try {
-      const existingRows = await fetchAllRows(client, 'schedules');
+      const existingRows = await fetchAllRows(
+        client,
+        'schedules',
+        'id',
+        'id,employee_id,date,shift,note,is_custom_override'
+      );
       const existingMap = new Map<string, any>(existingRows.map((r: any) => [r.id, r]));
 
       const cleanList = list.filter(
@@ -831,8 +962,6 @@ export function createApiApp(): Express {
       );
       const incomingIds = new Set(cleanList.map((s) => s.id));
       const toDelete = existingRows.map((r: any) => r.id).filter((id: string) => !incomingIds.has(id));
-
-      await deleteByIds(client, 'schedules', toDelete);
 
       const changedRows = cleanList
         .filter((s) => {
@@ -856,7 +985,10 @@ export function createApiApp(): Express {
           updated_at: new Date().toISOString(),
         }));
 
-      await upsertBatch(client, 'schedules', changedRows);
+      await Promise.all([
+        deleteByIds(client, 'schedules', toDelete),
+        upsertBatch(client, 'schedules', changedRows),
+      ]);
       return res.json({ ok: true, updated: changedRows.length, deleted: toDelete.length });
     } catch (err: any) {
       const classified = classifySupabaseError(err);
@@ -872,7 +1004,7 @@ export function createApiApp(): Express {
     if (!list) return res.status(400).json({ error: 'Payload machines tidak valid.' });
 
     try {
-      const existingRows = await fetchAllRows(client, 'machines');
+      const existingRows = await fetchAllRows(client, 'machines', 'id', 'id');
       const rows = list
         .filter((m) => m && m.id && m.code)
         .map((m) => ({
@@ -895,10 +1027,12 @@ export function createApiApp(): Express {
           updated_at: new Date().toISOString(),
         }));
 
-      await upsertBatch(client, 'machines', rows);
       const incomingIds = new Set(rows.map((r) => r.id));
       const toDelete = existingRows.map((r: any) => r.id).filter((id: string) => !incomingIds.has(id));
-      await deleteByIds(client, 'machines', toDelete);
+      await Promise.all([
+        upsertBatch(client, 'machines', rows),
+        deleteByIds(client, 'machines', toDelete),
+      ]);
       return res.json({ ok: true, count: rows.length });
     } catch (err: any) {
       const classified = classifySupabaseError(err);
@@ -914,7 +1048,7 @@ export function createApiApp(): Express {
     if (!list) return res.status(400).json({ error: 'Payload zones tidak valid.' });
 
     try {
-      const existingRows = await fetchAllRows(client, 'zones');
+      const existingRows = await fetchAllRows(client, 'zones', 'id', 'id');
       const rows = list.map((z) => ({
         id: z.id,
         name: z.name,
@@ -923,10 +1057,12 @@ export function createApiApp(): Express {
         description: z.description ?? null,
         updated_at: new Date().toISOString(),
       }));
-      await upsertBatch(client, 'zones', rows);
       const incomingIds = new Set(rows.map((r) => r.id));
       const toDelete = existingRows.map((r: any) => r.id).filter((id: string) => !incomingIds.has(id));
-      await deleteByIds(client, 'zones', toDelete);
+      await Promise.all([
+        upsertBatch(client, 'zones', rows),
+        deleteByIds(client, 'zones', toDelete),
+      ]);
       return res.json({ ok: true, count: rows.length });
     } catch (err: any) {
       const classified = classifySupabaseError(err);
@@ -942,7 +1078,12 @@ export function createApiApp(): Express {
     if (!list) return res.status(400).json({ error: 'Payload assignments tidak valid.' });
 
     try {
-      const existingRows = await fetchAllRows(client, 'machine_assignments');
+      const existingRows = await fetchAllRows(
+        client,
+        'machine_assignments',
+        'id',
+        'id,date,shift,machine_id,nurse_id,is_off,off_reason,patient_name,target_uf,dialyzer_type,notes'
+      );
       const existingMap = new Map<string, any>(existingRows.map((r: any) => [r.id, r]));
 
       const cleanList = list.filter(
@@ -950,8 +1091,6 @@ export function createApiApp(): Express {
       );
       const incomingIds = new Set(cleanList.map((a) => a.id || `${a.date}_${a.shift}_${a.machineId}`));
       const toDelete = existingRows.map((r: any) => r.id).filter((id: string) => !incomingIds.has(id));
-
-      await deleteByIds(client, 'machine_assignments', toDelete);
 
       const changedRows = cleanList
         .filter((a) => {
@@ -987,7 +1126,10 @@ export function createApiApp(): Express {
           updated_at: new Date().toISOString(),
         }));
 
-      await upsertBatch(client, 'machine_assignments', changedRows);
+      await Promise.all([
+        deleteByIds(client, 'machine_assignments', toDelete),
+        upsertBatch(client, 'machine_assignments', changedRows),
+      ]);
       return res.json({ ok: true, updated: changedRows.length, deleted: toDelete.length });
     } catch (err: any) {
       const classified = classifySupabaseError(err);
@@ -1003,7 +1145,12 @@ export function createApiApp(): Express {
     if (!list) return res.status(400).json({ error: 'Payload tasks tidak valid.' });
 
     try {
-      const existingRows = await fetchAllRows(client, 'special_tasks');
+      const existingRows = await fetchAllRows(
+        client,
+        'special_tasks',
+        'id',
+        'id,status,assigned_to_id,date,shift,category,title,description,completed_at,completion_notes'
+      );
       const existingMap = new Map<string, any>(existingRows.map((r: any) => [r.id, r]));
       const cleanList = list.filter((t) => t && t.id && t.assignedToId);
 
