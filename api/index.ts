@@ -146,8 +146,8 @@ function isInvalidNurseAccount(emp: any): boolean {
   return false;
 }
 
-const SUPABASE_PROJECT_ID = 'mtiralodnbbptvtxhjoy';
-const DEFAULT_SUPABASE_URL = `https://${SUPABASE_PROJECT_ID}.supabase.co`;
+const DEFAULT_SUPABASE_PROJECT_ID = 'mtiralodnbbptvtxhjoy';
+const DEFAULT_SUPABASE_URL = `https://${DEFAULT_SUPABASE_PROJECT_ID}.supabase.co`;
 
 function resolveSupabaseUrl(raw?: string): string {
   const cleaned = (raw || '').trim().replace(/^['"]|['"]$/g, '');
@@ -212,6 +212,19 @@ function getCachedExportCounts(): any | null {
 }
 
 export const SUPABASE_URL = resolveSupabaseUrl(process.env.SUPABASE_URL);
+
+function deriveSupabaseProjectId(urlStr: string): string {
+  try {
+    const hostname = new URL(urlStr).hostname;
+    const match = hostname.match(/^([a-z0-9-]+)\.supabase\./i);
+    if (match?.[1]) return match[1];
+  } catch {
+    // Fallback below
+  }
+  return DEFAULT_SUPABASE_PROJECT_ID;
+}
+
+const SUPABASE_PROJECT_ID = deriveSupabaseProjectId(SUPABASE_URL);
 const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim().replace(/^['"]|['"]$/g, '');
 const APP_ACCESS_PIN = (process.env.APP_ACCESS_PIN || '').trim();
 const SESSION_SIGNING_KEY =
@@ -380,68 +393,54 @@ async function fetchAllRows<T = any>(
   client: SupabaseClient,
   table: string,
   orderCol?: string,
-  selectCols: string = '*'
+  selectCols: string = '*',
+  applyFilter?: (query: any) => any
 ): Promise<T[]> {
   const pageSize = 1000;
-  let firstQuery = client
-    .from(table)
-    .select(selectCols, { count: 'exact' })
-    .range(0, pageSize - 1);
-  if (orderCol) {
-    firstQuery = firstQuery.order(orderCol, { ascending: true });
-    if (orderCol !== 'id') {
-      firstQuery = firstQuery.order('id', { ascending: true });
-    }
-  }
+  const all: T[] = [];
+  let from = 0;
 
-  const { data: firstData, count, error: firstError } = await firstQuery;
-  if (firstError) throw firstError;
-  if (!firstData || firstData.length === 0) return [];
-
-  if (firstData.length < pageSize) {
-    return firstData as T[];
-  }
-
-  if (typeof count === 'number' && count > firstData.length) {
-    const pagePromises: Promise<T[]>[] = [];
-    for (let from = pageSize; from < count; from += pageSize) {
-      const fetchPage = async (): Promise<T[]> => {
-        let q = client.from(table).select(selectCols).range(from, from + pageSize - 1);
-        if (orderCol) {
-          q = q.order(orderCol, { ascending: true });
-          if (orderCol !== 'id') {
-            q = q.order('id', { ascending: true });
-          }
-        }
-        const { data, error } = await q;
-        if (error) throw error;
-        return (data || []) as T[];
-      };
-      pagePromises.push(fetchPage());
-    }
-    const remainingPages = await Promise.all(pagePromises);
-    return [firstData as T[], ...remainingPages].flat();
-  }
-
-  // Fallback sequential pagination if count was omitted
-  const all: T[] = [...(firstData as T[])];
-  let from = pageSize;
   while (true) {
-    let query = client.from(table).select(selectCols).range(from, from + pageSize - 1);
+    let query: any = client.from(table).select(selectCols).range(from, from + pageSize - 1);
+    if (applyFilter) {
+      query = applyFilter(query);
+    }
     if (orderCol) {
       query = query.order(orderCol, { ascending: true });
       if (orderCol !== 'id') {
         query = query.order('id', { ascending: true });
       }
     }
+
     const { data, error } = await query;
     if (error) throw error;
     if (!data || data.length === 0) break;
+
     all.push(...(data as T[]));
     if (data.length < pageSize) break;
     from += pageSize;
   }
+
   return all;
+}
+
+function sendJsonMaybeGzip(req: Request, res: Response, payload: unknown) {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (acceptEncoding.includes('gzip')) {
+    const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+    zlib.gzip(jsonBuf, { level: 6 }, (gzErr, gzBuf) => {
+      if (res.headersSent || res.writableEnded) return;
+      if (gzErr) {
+        return res.json(payload);
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      return res.status(200).send(gzBuf);
+    });
+    return;
+  }
+  return res.json(payload);
 }
 
 function mapEmployeeRowToClient(row: any): UserAccount {
@@ -765,9 +764,8 @@ export function createApiApp(): Express {
     return next();
   });
 
-  // Health & migration readiness check (never leaks secrets)
+  // Health & migration readiness check (never leaks secrets or parses heavy export files)
   app.get('/api/health', async (_req, res) => {
-    const exportCounts = getCachedExportCounts();
     const pinRequired = Boolean(APP_ACCESS_PIN);
 
     if (!supabase) {
@@ -778,12 +776,12 @@ export function createApiApp(): Express {
         pinRequired,
         projectId: SUPABASE_PROJECT_ID,
         supabaseUrl: SUPABASE_URL,
-        exportCounts,
+        exportCounts: null,
       });
     }
 
     try {
-      const { count, error } = await supabase.from('employees').select('id', { count: 'exact' }).limit(1);
+      const { data, error } = await supabase.from('employees').select('id').limit(1);
       if (error) {
         const classified = classifySupabaseError(error);
         return res.json({
@@ -797,7 +795,7 @@ export function createApiApp(): Express {
           projectId: SUPABASE_PROJECT_ID,
           supabaseUrl: SUPABASE_URL,
           schemaError: classified.message,
-          exportCounts,
+          exportCounts: null,
         });
       }
       return res.json({
@@ -807,8 +805,8 @@ export function createApiApp(): Express {
         pinRequired,
         projectId: SUPABASE_PROJECT_ID,
         supabaseUrl: SUPABASE_URL,
-        employeeCount: count || 0,
-        exportCounts,
+        employeeCount: data?.length || 0,
+        exportCounts: null,
       });
     } catch (err: any) {
       const classified = classifySupabaseError(err);
@@ -823,64 +821,119 @@ export function createApiApp(): Express {
         projectId: SUPABASE_PROJECT_ID,
         supabaseUrl: SUPABASE_URL,
         schemaError: classified.message,
-        exportCounts,
+        exportCounts: null,
       });
     }
   });
 
-  // Full dataset bootstrap from Supabase (parallelized & gzip-compressed)
+  // Full or windowed dataset bootstrap from Supabase (parallelized & gzip-compressed)
   app.get('/api/bootstrap', async (req, res) => {
     const client = requireSupabase(res);
     if (!client) return;
 
-    const fetchBootstrapTables = () =>
-      Promise.all([
-        fetchAllRows(
-          client,
-          'employees',
-          'id',
-          'id,username,name,nickname,gender,role,nip,phone,email,status,specialization,skill_level,special_duty,is_active,created_at'
-        ),
-        fetchAllRows(
-          client,
-          'schedules',
-          'date',
-          'id,employee_id,date,shift,note,is_custom_override'
-        ),
-        fetchAllRows(
-          client,
-          'machines',
-          'code',
-          'id,code,name,brand,model,zone,status,serial_number,last_maintenance,notes,bay,category,brand_model,operational_shift,status_pagi,status_siang'
-        ),
-        fetchAllRows(client, 'zones', 'order_num', 'id,name,type,order_num,description'),
-        fetchAllRows(
-          client,
-          'machine_assignments',
-          'date',
-          'id,date,shift,machine_id,nurse_id,is_off,off_reason,patient_name,medical_record_no,target_uf,dialyzer_type,notes'
-        ),
-        fetchAllRows(
-          client,
-          'special_tasks',
-          'date',
-          'id,title,description,assigned_to_id,employee_id,assigned_by_name,date,shift,priority,status,category,created_at,completed_at,completion_notes'
-        ),
-        fetchAllRows(
-          client,
-          'app_settings',
-          'id',
-          'id,hospital_name,room_name,head_nurse_name,head_nurse_phone,min_nurses_per_shift,max_consecutive_work_days,last_sync_timestamp,last_sync_status'
-        ),
-      ]);
+    const rawFrom = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+    const rawTo = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+    const scope = typeof req.query.scope === 'string' ? req.query.scope.trim() : 'full';
+    const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const hasWindow = isDate(rawFrom) && isDate(rawTo) && rawFrom <= rawTo;
 
     try {
-      let [empRows, schRows, machRows, zoneRows, assignRows, taskRows, settingRows] = await fetchBootstrapTables();
+      // Background archive mode: fetch only historical/future rows outside [rawFrom, rawTo]
+      if (scope === 'archive' && hasWindow) {
+        const outsideWindowFilter = (q: any) => q.or(`date.lt.${rawFrom},date.gt.${rawTo}`);
+        const [schRows, assignRows, taskRows] = await Promise.all([
+          fetchAllRows(
+            client,
+            'schedules',
+            'date',
+            'id,employee_id,date,shift,note,is_custom_override',
+            outsideWindowFilter
+          ),
+          fetchAllRows(
+            client,
+            'machine_assignments',
+            'date',
+            'id,date,shift,machine_id,nurse_id,is_off,off_reason,patient_name,medical_record_no,target_uf,dialyzer_type,notes',
+            outsideWindowFilter
+          ),
+          fetchAllRows(
+            client,
+            'special_tasks',
+            'date',
+            'id,title,description,assigned_to_id,employee_id,assigned_by_name,date,shift,priority,status,category,created_at,completed_at,completion_notes',
+            outsideWindowFilter
+          ),
+        ]);
+
+        const archivePayload = {
+          schedules: schRows
+            .map(mapScheduleRow)
+            .filter((s) => s.employeeId && !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) && !isRecapOrSummaryIdentifier(s.employeeId)),
+          machineAssignments: assignRows
+            .map(mapAssignmentRow)
+            .filter((a) => (a.nurseId || a.isOff) && (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId))),
+          specialTasks: taskRows
+            .map(mapSpecialTaskRow)
+            .filter((t) => t.assignedToId && !isRecapOrSummaryIdentifier(t.assignedToId)),
+        };
+
+        return sendJsonMaybeGzip(req, res, archivePayload);
+      }
+
+      const dateFilter = hasWindow ? (q: any) => q.gte('date', rawFrom).lte('date', rawTo) : undefined;
+
+      const fetchBootstrapTables = (filterFn?: (q: any) => any) =>
+        Promise.all([
+          fetchAllRows(
+            client,
+            'employees',
+            'id',
+            'id,username,name,nickname,gender,role,nip,phone,email,status,specialization,skill_level,special_duty,is_active,created_at'
+          ),
+          fetchAllRows(
+            client,
+            'schedules',
+            'date',
+            'id,employee_id,date,shift,note,is_custom_override',
+            filterFn
+          ),
+          fetchAllRows(
+            client,
+            'machines',
+            'code',
+            'id,code,name,brand,model,zone,status,serial_number,last_maintenance,notes,bay,category,brand_model,operational_shift,status_pagi,status_siang'
+          ),
+          fetchAllRows(client, 'zones', 'order_num', 'id,name,type,order_num,description'),
+          fetchAllRows(
+            client,
+            'machine_assignments',
+            'date',
+            'id,date,shift,machine_id,nurse_id,is_off,off_reason,patient_name,medical_record_no,target_uf,dialyzer_type,notes',
+            filterFn
+          ),
+          fetchAllRows(
+            client,
+            'special_tasks',
+            'date',
+            'id,title,description,assigned_to_id,employee_id,assigned_by_name,date,shift,priority,status,category,created_at,completed_at,completion_notes',
+            filterFn
+          ),
+          fetchAllRows(
+            client,
+            'app_settings',
+            'id',
+            'id,hospital_name,room_name,head_nurse_name,head_nurse_phone,min_nurses_per_shift,max_consecutive_work_days,last_sync_timestamp,last_sync_status'
+          ),
+        ]);
+
+      let [empRows, schRows, machRows, zoneRows, assignRows, taskRows, settingRows] =
+        await fetchBootstrapTables(dateFilter);
 
       if (empRows.length === 0) {
         const seedRes = await seedFromExportOrInitial(client, false);
         if (seedRes.seeded) {
-          [empRows, schRows, machRows, zoneRows, assignRows, taskRows, settingRows] = await fetchBootstrapTables();
+          [empRows, schRows, machRows, zoneRows, assignRows, taskRows, settingRows] =
+            await fetchBootstrapTables(dateFilter);
         }
       }
 
@@ -918,24 +971,15 @@ export function createApiApp(): Express {
         machineAssignments,
         specialTasks,
         settings,
+        meta: {
+          pinRequired: Boolean(APP_ACCESS_PIN),
+          projectId: SUPABASE_PROJECT_ID,
+          windowed: hasWindow,
+          ...(hasWindow ? { from: rawFrom, to: rawTo } : {}),
+        },
       };
 
-      const acceptEncoding = String(req.headers['accept-encoding'] || '');
-      if (acceptEncoding.includes('gzip')) {
-        const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf8');
-        zlib.gzip(jsonBuf, { level: 6 }, (gzErr, gzBuf) => {
-          if (gzErr) {
-            return res.json(payload);
-          }
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Content-Encoding', 'gzip');
-          res.setHeader('Vary', 'Accept-Encoding');
-          return res.status(200).send(gzBuf);
-        });
-        return;
-      }
-
-      return res.json(payload);
+      return sendJsonMaybeGzip(req, res, payload);
     } catch (err: any) {
       const classified = classifySupabaseError(err);
       console.warn('Bootstrap error:', classified.message);

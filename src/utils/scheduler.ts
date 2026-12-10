@@ -424,6 +424,8 @@ export function getMachineSortOrder(code: string): number {
  *    Mesin reguler sisanya dibagi secara berurutan dalam blok bersambung (contiguous block) kepada perawat lainnya.
  * 4. Jika tidak ada tugas CITO, seluruh mesin aktif dibagi secara berurutan dalam blok bersambung kepada seluruh staf bertugas (termasuk Karu/PJ Shift).
  */
+export type MachinePlottingMode = 'rotate' | 'random';
+
 export function autoAssignMachinesForShift(
   date: string,
   shift: 'pagi' | 'siang',
@@ -431,8 +433,10 @@ export function autoAssignMachinesForShift(
   machines: HDMachine[],
   existingAssignments: MachineAssignment[] = [],
   specialTasksOnDuty: { nurseId: string; category: string }[] = [],
-  randomize: boolean = true
+  modeOrRandomize: MachinePlottingMode | boolean = 'random'
 ): MachineAssignment[] {
+  const mode: MachinePlottingMode =
+    typeof modeOrRandomize === 'boolean' ? (modeOrRandomize ? 'random' : 'rotate') : modeOrRandomize;
   if (machines.length === 0) {
     return [];
   }
@@ -526,7 +530,7 @@ export function autoAssignMachinesForShift(
 
   // Helper untuk mengacak perawat dengan adil (Fisher-Yates) dan menjamin rotasi bila diklik ulang
   const shuffleNurses = (nursesList: UserAccount[], previousFirstId?: string): UserAccount[] => {
-    if (nursesList.length <= 1 || !randomize) {
+    if (nursesList.length <= 1) {
       return [...nursesList];
     }
     const shuffled = [...nursesList];
@@ -542,6 +546,121 @@ export function autoAssignMachinesForShift(
     }
 
     return shuffled;
+  };
+
+  // Helper untuk membaca urutan perawat berdasarkan mesin terkecil yang dipegang pada tanggal & shift tertentu
+  const getOrderedNurseIdsForShift = (
+    refDate: string,
+    refShift: 'pagi' | 'siang',
+    excludeNurseId?: string
+  ): string[] => {
+    const nurseMinOrder = new Map<string, number>();
+    existingAssignments
+      .filter(
+        (a) =>
+          a.date === refDate &&
+          a.shift === refShift &&
+          !a.isOff &&
+          a.nurseId &&
+          (!excludeNurseId || a.nurseId !== excludeNurseId)
+      )
+      .forEach((a) => {
+        const machObj = machines.find(
+          (m) =>
+            m.id === a.machineId ||
+            m.code === a.machineId ||
+            normalizeMachineCode(m.code) === normalizeMachineCode(a.machineId)
+        );
+        const order = machObj ? getMachineSortOrder(machObj.code) : getMachineSortOrder(a.machineId);
+        const prevMin = nurseMinOrder.get(a.nurseId!);
+        if (prevMin === undefined || order < prevMin) {
+          nurseMinOrder.set(a.nurseId!, order);
+        }
+      });
+
+    return Array.from(nurseMinOrder.entries())
+      .sort((a, b) => a[1] - b[1])
+      .map(([nurseId]) => nurseId);
+  };
+
+  // Helper untuk mencari urutan dari hari kerja sebelumnya pada shift yang sama
+  const getMostRecentPreviousShiftOrder = (excludeNurseId?: string): string[] => {
+    const prevDates = Array.from(
+      new Set(
+        existingAssignments
+          .filter(
+            (a) =>
+              a.date < date &&
+              a.shift === shift &&
+              !a.isOff &&
+              a.nurseId &&
+              (!excludeNurseId || a.nurseId !== excludeNurseId)
+          )
+          .map((a) => a.date)
+      )
+    ).sort((a, b) => b.localeCompare(a));
+
+    for (const prevDate of prevDates) {
+      const ordered = getOrderedNurseIdsForShift(prevDate, shift, excludeNurseId);
+      if (ordered.length > 0) return ordered;
+    }
+    return [];
+  };
+
+  // Helper rotasi bergeser siklik +1 blok (mis. A01-A03 -> A04-A06, blok terakhir -> A01-A03)
+  const rotateNurses = (nursesList: UserAccount[], excludeNurseId?: string): UserAccount[] => {
+    if (nursesList.length <= 1) return [...nursesList];
+
+    const currentOrderIds = getOrderedNurseIdsForShift(date, shift, excludeNurseId);
+    const refOrderIds =
+      currentOrderIds.length > 0
+        ? currentOrderIds
+        : getMostRecentPreviousShiftOrder(excludeNurseId);
+
+    if (refOrderIds.length === 0) {
+      return [...nursesList];
+    }
+
+    const rotatedRefIds =
+      refOrderIds.length > 1
+        ? [refOrderIds[refOrderIds.length - 1], ...refOrderIds.slice(0, -1)]
+        : [...refOrderIds];
+
+    const onDutyById = new Map(nursesList.map((n) => [n.id, n]));
+    const rotatedSet = new Set(rotatedRefIds);
+    const newcomers = nursesList.filter((n) => !rotatedSet.has(n.id));
+    let newcomerIdx = 0;
+
+    const ordered: UserAccount[] = [];
+    const usedIds = new Set<string>();
+
+    for (const id of rotatedRefIds) {
+      const emp = onDutyById.get(id);
+      if (emp && !usedIds.has(emp.id)) {
+        ordered.push(emp);
+        usedIds.add(emp.id);
+      } else if (newcomerIdx < newcomers.length) {
+        const newbie = newcomers[newcomerIdx++];
+        ordered.push(newbie);
+        usedIds.add(newbie.id);
+      }
+    }
+
+    for (const n of nursesList) {
+      if (!usedIds.has(n.id)) {
+        ordered.push(n);
+        usedIds.add(n.id);
+      }
+    }
+
+    return ordered;
+  };
+
+  const orderNursesForMode = (nursesList: UserAccount[], prevFirstId?: string, excludeNurseId?: string) => {
+    if (mode === 'rotate') {
+      return rotateNurses(nursesList, excludeNurseId);
+    }
+    return shuffleNurses(nursesList, prevFirstId);
   };
 
   const assignments: MachineAssignment[] = [];
@@ -621,10 +740,10 @@ export function autoAssignMachinesForShift(
         (a) => a.date === date && a.shift === shift && a.nurseId && a.nurseId !== citoNurse.id
       )?.nurseId;
 
-      const randomizedOtherNurses = shuffleNurses(otherNurses, prevFirstOther);
+      const orderedOtherNurses = orderNursesForMode(otherNurses, prevFirstOther, citoNurse.id);
 
       clusters.forEach((cluster, clusterIdx) => {
-        const assignedNurse = randomizedOtherNurses[clusterIdx] || randomizedOtherNurses[0];
+        const assignedNurse = orderedOtherNurses[clusterIdx] || orderedOtherNurses[0];
         cluster.forEach((mach) => {
           assignments.push({
             id: `${date}_${shift}_${mach.id}`,
@@ -634,7 +753,7 @@ export function autoAssignMachinesForShift(
             nurseId: assignedNurse.id,
             targetUF: '2.5 L',
             dialyzerType: 'Hi-Flux F7HPS',
-            notes: `Plotting Berurutan (${mach.code}) - ${assignedNurse.name}`,
+            notes: `${mode === 'rotate' ? 'Rotasi Bergeser' : 'Plotting Acak Berurutan'} (${mach.code}) - ${assignedNurse.name}`,
           });
         });
       });
@@ -668,15 +787,16 @@ export function autoAssignMachinesForShift(
         (a) => a.date === date && a.shift === shift && a.nurseId
       )?.nurseId;
 
-      const randomizedNurses = shuffleNurses(nursesOnDuty, prevFirstNurse);
+      const orderedNurses = orderNursesForMode(nursesOnDuty, prevFirstNurse);
 
       clusters.forEach((cluster, clusterIdx) => {
-        const assignedNurse = randomizedNurses[clusterIdx] || randomizedNurses[0];
+        const assignedNurse = orderedNurses[clusterIdx] || orderedNurses[0];
         cluster.forEach((mach) => {
           const isIso =
             mach.zone.toLowerCase().includes('isolasi') ||
             normalizeMachineCode(mach.code).startsWith('ISO');
 
+          const modePrefix = mode === 'rotate' ? 'Rotasi Bergeser' : 'Plotting Acak Berurutan';
           assignments.push({
             id: `${date}_${shift}_${mach.id}`,
             date,
@@ -686,8 +806,8 @@ export function autoAssignMachinesForShift(
             targetUF: '2.5 L',
             dialyzerType: isIso ? 'Hi-Flux F7HPS (Isolasi)' : 'Hi-Flux F7HPS',
             notes: isIso
-              ? `Plotting Berurutan (${mach.code} Isolasi) - ${assignedNurse.name}`
-              : `Plotting Berurutan (${mach.code}) - ${assignedNurse.name}`,
+              ? `${modePrefix} (${mach.code} Isolasi) - ${assignedNurse.name}`
+              : `${modePrefix} (${mach.code}) - ${assignedNurse.name}`,
           });
         });
       });

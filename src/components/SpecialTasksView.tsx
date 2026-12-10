@@ -11,7 +11,6 @@ import {
   AppSettings
 } from '../types';
 import {
-  generateMonthlySchedule,
   getEffectiveShiftForEmployee,
   sortNursesByShiftScheduleOrder,
   getTodayDateString
@@ -264,17 +263,21 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
   // All active nurses eligible for tasks, sorted strictly by requested hierarchy
   const activeNurses = clinicalNurses;
 
-  // Auto-align task shift with nurse's schedule on selectedDate so tasks are never orphaned when shifts change
+  // Selaraskan shift tugas hanya jika terdapat jadwal eksplisit pada selectedDate yang berbeda shift
   React.useEffect(() => {
     let hasChanges = false;
     const updated = specialTasks.map((task) => {
       if (task.date !== selectedDate) return task;
-      const nurse = employees.find((e) => e.id === task.assignedToId);
-      if (!nurse) return task;
-      const effectiveShift = getEffectiveShift(nurse, selectedDate);
-      if ((effectiveShift === 'pagi' || effectiveShift === 'siang') && task.shift !== effectiveShift) {
+      const explicitSchedule = schedules.find(
+        (s) => s.employeeId === task.assignedToId && s.date === selectedDate
+      );
+      if (!explicitSchedule) return task;
+      if (
+        (explicitSchedule.shift === 'pagi' || explicitSchedule.shift === 'siang') &&
+        task.shift !== explicitSchedule.shift
+      ) {
         hasChanges = true;
-        return { ...task, shift: effectiveShift };
+        return { ...task, shift: explicitSchedule.shift };
       }
       return task;
     });
@@ -282,23 +285,7 @@ export const SpecialTasksView: React.FC<SpecialTasksViewProps> = ({
     if (hasChanges) {
       onUpdateTasks(updated);
     }
-  }, [selectedDate, schedules, employees]);
-
-  // Auto-sync monthly schedule in the background if selected month doesn't have schedule entries
-  React.useEffect(() => {
-    if (!onUpdateSchedule || employees.length === 0) return;
-    const [yearStr, monthStr] = selectedDate.split('-');
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10) - 1;
-    const prefix = `${yearStr}-${monthStr}`;
-    const hasMonthData = schedules.some((s) => s.date.startsWith(prefix));
-
-    if (!hasMonthData) {
-      const generated = generateMonthlySchedule(year, month, employees, true, schedules);
-      const otherSchedules = schedules.filter((s) => !s.date.startsWith(prefix));
-      onUpdateSchedule([...otherSchedules, ...generated]);
-    }
-  }, [selectedDate, employees, schedules, onUpdateSchedule]);
+  }, [selectedDate, schedules, specialTasks, onUpdateTasks]);
 
   // Toggle a special task for a specific nurse on a specific shift
   // Toggle a special task for a specific nurse on a specific shift

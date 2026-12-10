@@ -326,14 +326,14 @@ export class WhatsAppDispatcher {
     const ids = assign.assignedMachineIds || [];
     const list: Machine[] = [];
     ids.forEach((mId) => {
+      const normalizedMid = String(mId).replace(/^mach-/i, '').replace(/[^A-Za-z0-9]/g, '').toLowerCase();
       const found = machines.find(
         (m) =>
           m.id === mId ||
           String(m.id) === String(mId) ||
           (m.code && m.code.toLowerCase() === String(mId).toLowerCase()) ||
           (m.code &&
-            m.code.replace(/[^A-Za-z0-9]/g, '').toLowerCase() ===
-              String(mId).replace(/[^A-Za-z0-9]/g, '').toLowerCase())
+            m.code.replace(/[^A-Za-z0-9]/g, '').toLowerCase() === normalizedMid)
       );
       if (found && !list.some((existing) => existing.id === found.id)) {
         list.push(found);

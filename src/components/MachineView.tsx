@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   UserAccount, 
   HDMachine, 
@@ -93,23 +93,9 @@ export const MachineView: React.FC<MachineViewProps> = ({
     .filter((z) => {
       if (!z || !z.name || seenZoneNames.has(z.name)) return false;
       seenZoneNames.add(z.name);
-      // Hapus Bay/Area yang tidak ada mesinnya
-      const zn = z.name.trim().toLowerCase();
-      const count = machines.filter((m) => {
-        const mz = (m.zone || '').trim().toLowerCase();
-        const mb = (m.bay || '').trim().toLowerCase();
-        return mz === zn || mb === zn || mz.includes(zn) || zn.includes(mz);
-      }).length;
-      return count > 0;
+      return true;
     })
     .sort((a, b) => a.order - b.order);
-
-  // Otomatis sinkronkan penghapusan zona/bay tanpa mesin
-  useEffect(() => {
-    if (machines.length > 0 && rawZones.length > sortedZones.length) {
-      if (onUpdateZones) onUpdateZones(sortedZones);
-    }
-  }, [machines.length, rawZones.length, sortedZones.length]);
 
   // Plotting filters (defaults to today's active date)
   const [selectedDate, setSelectedDate] = useState<string>(() => activeDate || getTodayDateString());
@@ -531,8 +517,56 @@ export const MachineView: React.FC<MachineViewProps> = ({
     });
   };
 
-  // Handle auto-balance machines among nurses on duty with fair random contiguous plotting
-  const handleAutoBalanceMachines = () => {
+  // Handle sequential cyclic rotation (+1 block shift from previous working day or current shift)
+  const handleRotateShiftMachines = () => {
+    if (nursesOnDuty.length === 0) {
+      showToast('Belum ada perawat terjadwal pada shift ini.', 'error');
+      return;
+    }
+
+    const specialTasksOnDuty = specialTasksThisShift.map((t) => ({
+      nurseId: t.assignedToId,
+      category: t.category,
+    }));
+
+    const hadCurrentNurseAssignments = machineAssignments.some(
+      (a) => a.date === selectedDate && a.shift === selectedShift && !a.isOff && a.nurseId
+    );
+    const hadPreviousHistory = machineAssignments.some(
+      (a) => a.date < selectedDate && a.shift === selectedShift && !a.isOff && a.nurseId
+    );
+
+    const newAssignments = autoAssignMachinesForShift(
+      selectedDate,
+      selectedShift,
+      nursesOnDuty,
+      machines,
+      machineAssignments,
+      specialTasksOnDuty,
+      'rotate'
+    );
+
+    const others = machineAssignments.filter(
+      (a) => !(a.date === selectedDate && a.shift === selectedShift)
+    );
+
+    onUpdateAssignments([...others, ...newAssignments]);
+    if (hadCurrentNurseAssignments) {
+      showToast('Alokasi mesin digeser maju +1 blok untuk seluruh staf bertugas.');
+    } else if (hadPreviousHistory) {
+      showToast('Rotasi bergeser diterapkan dari shift sebelumnya (+1 blok per staf).');
+    } else {
+      showToast('Plotting berurutan awal diterapkan. Klik lagi untuk menggeser blok.');
+    }
+  };
+
+  // Handle fair random contiguous plotting
+  const handleRandomizeShiftMachines = () => {
+    if (nursesOnDuty.length === 0) {
+      showToast('Belum ada perawat terjadwal pada shift ini.', 'error');
+      return;
+    }
+
     const specialTasksOnDuty = specialTasksThisShift.map((t) => ({
       nurseId: t.assignedToId,
       category: t.category,
@@ -545,10 +579,9 @@ export const MachineView: React.FC<MachineViewProps> = ({
       machines,
       machineAssignments,
       specialTasksOnDuty,
-      true // randomize = true
+      'random'
     );
 
-    // Merge with other date/shift assignments
     const others = machineAssignments.filter(
       (a) => !(a.date === selectedDate && a.shift === selectedShift)
     );
@@ -560,7 +593,7 @@ export const MachineView: React.FC<MachineViewProps> = ({
     if (nextCount === 1) {
       showToast('Plotingan acak berhasil dibuat berurutan sesuai denah secara adil & merata!');
     } else {
-      showToast(`Plotingan berhasil diacak kembali (#${nextCount}) secara adil & seimbang!`);
+      showToast(`Plotingan berhasil diacak ulang (#${nextCount}) secara adil & seimbang!`);
     }
   };
 
@@ -961,7 +994,8 @@ export const MachineView: React.FC<MachineViewProps> = ({
               onSelectMachine={handleSelectMachineFromPlan}
               onRegisterMachine={handleRegisterMachineFromPlan}
               onApplySketchLayout={handleApplySketchLayout}
-              onAutoAssign={handleAutoBalanceMachines}
+              onRotateAssign={handleRotateShiftMachines}
+              onRandomAssign={handleRandomizeShiftMachines}
               onToggleAreaPower={handleToggleAreaShiftPower}
               onOpenAreaPowerModal={handleOpenAreaPowerModal}
               onToggleMachinePower={handleToggleMachineShiftPower}

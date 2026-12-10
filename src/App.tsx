@@ -52,6 +52,143 @@ function computeRecordDelta<T extends { id: string }>(
   return { upsert, deleteIds };
 }
 
+const WORKSPACE_CACHE_KEY = 'dialisync_workspace_cache_v1';
+const PIN_PROTECTED_FLAG_KEY = 'dialisync_pin_protected';
+
+interface WorkspaceCachePayload {
+  savedAt: number;
+  employees: UserAccount[];
+  schedules: ShiftSchedule[];
+  machines: HDMachine[];
+  zones: MachineZoneConfig[];
+  machineAssignments: MachineAssignment[];
+  specialTasks: SpecialTask[];
+  settings: AppSettings;
+}
+
+function formatDateIso(year: number, monthIndexZeroBased: number, day: number): string {
+  const mm = String(monthIndexZeroBased + 1).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+}
+
+function getActiveWindowRange(anchorDate: string): { from: string; to: string } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((anchorDate || '').trim());
+  const now = new Date();
+  const baseYear = match ? Number(match[1]) : now.getFullYear();
+  const baseMonthIndex = match ? Number(match[2]) - 1 : now.getMonth();
+
+  const prevMonthDate = new Date(baseYear, baseMonthIndex - 1, 1);
+  const nextMonthLastDayDate = new Date(baseYear, baseMonthIndex + 2, 0);
+
+  return {
+    from: formatDateIso(prevMonthDate.getFullYear(), prevMonthDate.getMonth(), 1),
+    to: formatDateIso(
+      nextMonthLastDayDate.getFullYear(),
+      nextMonthLastDayDate.getMonth(),
+      nextMonthLastDayDate.getDate()
+    ),
+  };
+}
+
+function isDateInWindow(dateStr: string | undefined, from: string, to: string): boolean {
+  if (!dateStr) return false;
+  return dateStr >= from && dateStr <= to;
+}
+
+function mergeRecordsById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  for (const item of primary) {
+    if (item && item.id && !seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  for (const item of secondary) {
+    if (item && item.id && !seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+function clearWorkspaceCache() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(WORKSPACE_CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readSafeWorkspaceCache(): WorkspaceCachePayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (window.localStorage.getItem(PIN_PROTECTED_FLAG_KEY) === '1') {
+      return null;
+    }
+    const raw = window.localStorage.getItem(WORKSPACE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceCachePayload> | null;
+    if (!parsed || !Array.isArray(parsed.employees) || parsed.employees.length === 0) {
+      return null;
+    }
+    return {
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+      employees: parsed.employees,
+      schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
+      machines: Array.isArray(parsed.machines) ? parsed.machines : [],
+      zones: Array.isArray(parsed.zones) ? parsed.zones : [],
+      machineAssignments: Array.isArray(parsed.machineAssignments) ? parsed.machineAssignments : [],
+      specialTasks: Array.isArray(parsed.specialTasks) ? parsed.specialTasks : [],
+      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : INITIAL_SETTINGS,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSafeWorkspaceCache(payload: WorkspaceCachePayload) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.localStorage.getItem(PIN_PROTECTED_FLAG_KEY) === '1') {
+      return;
+    }
+    window.localStorage.setItem(WORKSPACE_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore quota or storage errors
+  }
+}
+
+const filterValidSchedules = (items: ShiftSchedule[]): ShiftSchedule[] =>
+  items.filter(
+    (s) =>
+      s &&
+      s.employeeId &&
+      !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) &&
+      !isRecapOrSummaryIdentifier(s.employeeId)
+  );
+
+const filterValidAssignments = (items: MachineAssignment[]): MachineAssignment[] =>
+  items.filter(
+    (a) =>
+      a &&
+      (a.nurseId || a.isOff) &&
+      (!a.nurseId || !isInvalidNurseAccount({ id: a.nurseId, name: a.nurseId })) &&
+      (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId))
+  );
+
+const filterValidTasks = (items: SpecialTask[]): SpecialTask[] =>
+  items.filter(
+    (t) =>
+      t &&
+      t.assignedToId &&
+      !isInvalidNurseAccount({ id: t.assignedToId, name: t.assignedToId }) &&
+      !isRecapOrSummaryIdentifier(t.assignedToId)
+  );
+
 const DashboardView = React.lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
 const ScheduleView = React.lazy(() => import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView })));
 const MachineView = React.lazy(() => import('./components/MachineView').then((m) => ({ default: m.MachineView })));
@@ -116,30 +253,43 @@ const ClinicalViewSkeleton: React.FC = () => (
 );
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<UserAccount>(DEFAULT_WORKSPACE_USER);
-  const [employees, setEmployees] = useState<UserAccount[]>([]);
-  const [schedules, setSchedules] = useState<ShiftSchedule[]>([]);
-  const [machines, setMachines] = useState<HDMachine[]>([]);
-  const [zones, setZones] = useState<MachineZoneConfig[]>([]);
-  const [machineAssignments, setMachineAssignments] = useState<MachineAssignment[]>([]);
-  const [specialTasks, setSpecialTasks] = useState<SpecialTask[]>([]);
-  const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS);
+  const initialCacheRef = useRef<WorkspaceCachePayload | null | undefined>(undefined);
+  if (initialCacheRef.current === undefined) {
+    initialCacheRef.current = readSafeWorkspaceCache();
+  }
+  const initialCache = initialCacheRef.current;
+
+  const [currentUser] = useState<UserAccount>(DEFAULT_WORKSPACE_USER);
+  const [employees, setEmployees] = useState<UserAccount[]>(() => initialCache?.employees || []);
+  const [schedules, setSchedules] = useState<ShiftSchedule[]>(() => initialCache?.schedules || []);
+  const [machines, setMachines] = useState<HDMachine[]>(() => initialCache?.machines || []);
+  const [zones, setZones] = useState<MachineZoneConfig[]>(() => initialCache?.zones || []);
+  const [machineAssignments, setMachineAssignments] = useState<MachineAssignment[]>(
+    () => initialCache?.machineAssignments || []
+  );
+  const [specialTasks, setSpecialTasks] = useState<SpecialTask[]>(() => initialCache?.specialTasks || []);
+  const [settings, setSettings] = useState<AppSettings>(() => initialCache?.settings || INITIAL_SETTINGS);
   const [operationalDate, setOperationalDate] = useState<string>(() => getTodayDateString());
   const [activeTab, setActiveTab] = useState<'dashboard' | 'jadwal' | 'mesin' | 'tugas' | 'karyawan'>('dashboard');
   const [systemToast, setSystemToast] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
-  const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
+  const [isLoadingData, setIsLoadingData] = useState<boolean>(() => !initialCache);
   const [copiedSql, setCopiedSql] = useState<boolean>(false);
   const [isPinRequired, setIsPinRequired] = useState<boolean>(false);
   const [pinInput, setPinInput] = useState<string>('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [isVerifyingPin, setIsVerifyingPin] = useState<boolean>(false);
 
-  const prevSchedulesRef = useRef<ShiftSchedule[]>([]);
-  const prevAssignmentsRef = useRef<MachineAssignment[]>([]);
-  const prevTasksRef = useRef<SpecialTask[]>([]);
+  const prevSchedulesRef = useRef<ShiftSchedule[]>(initialCache?.schedules || []);
+  const prevAssignmentsRef = useRef<MachineAssignment[]>(initialCache?.machineAssignments || []);
+  const prevTasksRef = useRef<SpecialTask[]>(initialCache?.specialTasks || []);
+  const workspaceLoadSeqRef = useRef<number>(0);
+  const hasVisibleEmployeesRef = useRef<boolean>(Boolean(initialCache?.employees?.length));
+  const deletedEmployeeIdsRef = useRef<Set<string>>(new Set());
+  const operationalDateRef = useRef<string>(operationalDate);
+  operationalDateRef.current = operationalDate;
 
   const showToast = (msg: string) => {
     setSystemToast(msg);
@@ -163,74 +313,160 @@ export default function App() {
   };
 
   const initializeWorkspace = useCallback(async () => {
-    setIsLoadingData(true);
+    const mySeq = ++workspaceLoadSeqRef.current;
+    deletedEmployeeIdsRef.current.clear();
+    const windowRange = getActiveWindowRange(operationalDateRef.current);
+
+    if (!hasVisibleEmployeesRef.current) {
+      setIsLoadingData(true);
+    }
     setSyncStatus('connecting');
     setBootstrapError(null);
+
     try {
-      const [bootstrapRes, healthRes] = await Promise.allSettled([
-        supabaseApi.getBootstrap(),
-        supabaseApi.getHealth(),
-      ]);
+      const data = await supabaseApi.getBootstrap(windowRange);
+      if (workspaceLoadSeqRef.current !== mySeq) return;
 
-      if (healthRes.status === 'fulfilled') {
-        setHealth(healthRes.value);
+      const pinProtected = Boolean(data.meta?.pinRequired);
+      try {
+        if (pinProtected) {
+          window.localStorage.setItem(PIN_PROTECTED_FLAG_KEY, '1');
+          clearWorkspaceCache();
+        } else {
+          window.localStorage.removeItem(PIN_PROTECTED_FLAG_KEY);
+        }
+      } catch {
+        // Ignore storage errors
       }
 
-      if (bootstrapRes.status === 'rejected') {
-        throw bootstrapRes.reason;
-      }
-
-      const data = bootstrapRes.value;
       const uniqueEmps = cleanEmployeesList(data.employees || []);
-      const filteredSchedules = (data.schedules || []).filter(
-        (s) =>
-          s &&
-          s.employeeId &&
-          !isInvalidNurseAccount({ id: s.employeeId, name: s.employeeId }) &&
-          !isRecapOrSummaryIdentifier(s.employeeId)
-      );
-      const filteredAssignments = (data.machineAssignments || []).filter(
-        (a) =>
-          a &&
-          (a.nurseId || a.isOff) &&
-          (!a.nurseId || !isInvalidNurseAccount({ id: a.nurseId, name: a.nurseId })) &&
-          (!a.nurseId || !isRecapOrSummaryIdentifier(a.nurseId))
-      );
-      const filteredTasks = (data.specialTasks || []).filter(
-        (t) =>
-          t &&
-          t.assignedToId &&
-          !isInvalidNurseAccount({ id: t.assignedToId, name: t.assignedToId }) &&
-          !isRecapOrSummaryIdentifier(t.assignedToId)
-      );
+      const filteredSchedules = filterValidSchedules(data.schedules || []);
+      const filteredAssignments = filterValidAssignments(data.machineAssignments || []);
+      const filteredTasks = filterValidTasks(data.specialTasks || []);
+      const loadedMachines = data.machines || [];
+      const loadedZones = data.zones || [];
+      const loadedSettings = data.settings || INITIAL_SETTINGS;
 
+      const isWindowed = Boolean(data.meta?.windowed);
+      const nextSchedules = isWindowed
+        ? mergeRecordsById(
+            filteredSchedules,
+            prevSchedulesRef.current.filter((s) => !isDateInWindow(s.date, windowRange.from, windowRange.to))
+          )
+        : filteredSchedules;
+      const nextAssignments = isWindowed
+        ? mergeRecordsById(
+            filteredAssignments,
+            prevAssignmentsRef.current.filter((a) => !isDateInWindow(a.date, windowRange.from, windowRange.to))
+          )
+        : filteredAssignments;
+      const nextTasks = isWindowed
+        ? mergeRecordsById(
+            filteredTasks,
+            prevTasksRef.current.filter((t) => !isDateInWindow(t.date, windowRange.from, windowRange.to))
+          )
+        : filteredTasks;
+
+      hasVisibleEmployeesRef.current = uniqueEmps.length > 0;
       setEmployees(uniqueEmps);
-      setSchedules(filteredSchedules);
-      prevSchedulesRef.current = filteredSchedules;
-      setMachines(data.machines || []);
-      setZones(data.zones || []);
-      setMachineAssignments(filteredAssignments);
-      prevAssignmentsRef.current = filteredAssignments;
-      setSpecialTasks(filteredTasks);
-      prevTasksRef.current = filteredTasks;
+      setSchedules(nextSchedules);
+      prevSchedulesRef.current = nextSchedules;
+      setMachines(loadedMachines);
+      setZones(loadedZones);
+      setMachineAssignments(nextAssignments);
+      prevAssignmentsRef.current = nextAssignments;
+      setSpecialTasks(nextTasks);
+      prevTasksRef.current = nextTasks;
       if (data.settings) {
-        setSettings(data.settings);
+        setSettings(loadedSettings);
       }
-      if (healthRes.status !== 'fulfilled') {
-        setHealth({
-          ok: true,
-          supabaseConfigured: true,
-          schemaReady: true,
-          pinRequired: false,
-          projectId: '',
-          supabaseUrl: '',
-          employeeCount: uniqueEmps.length,
-        });
-      }
+
+      setHealth({
+        ok: true,
+        supabaseConfigured: true,
+        schemaReady: true,
+        pinRequired: pinProtected,
+        projectId: data.meta?.projectId || '',
+        supabaseUrl: '',
+        employeeCount: uniqueEmps.length,
+      });
       setIsPinRequired(false);
       setSyncStatus('connected');
+      setIsLoadingData(false);
+
+      if (!pinProtected && !isWindowed) {
+        writeSafeWorkspaceCache({
+          savedAt: Date.now(),
+          employees: uniqueEmps,
+          schedules: nextSchedules,
+          machines: loadedMachines,
+          zones: loadedZones,
+          machineAssignments: nextAssignments,
+          specialTasks: nextTasks,
+          settings: loadedSettings,
+        });
+      }
+
+      if (isWindowed) {
+        supabaseApi
+          .getBootstrapArchive(windowRange.from, windowRange.to)
+          .then((archive) => {
+            if (workspaceLoadSeqRef.current !== mySeq) return;
+
+            const deletedIds = deletedEmployeeIdsRef.current;
+            const archiveSchedules = filterValidSchedules(archive.schedules || []).filter(
+              (s) => !deletedIds.has(s.employeeId)
+            );
+            const archiveAssignments = filterValidAssignments(archive.machineAssignments || []).map((a) =>
+              a.nurseId && deletedIds.has(a.nurseId) ? { ...a, nurseId: undefined } : a
+            );
+            const archiveTasks = filterValidTasks(archive.specialTasks || []).filter(
+              (t) => !deletedIds.has(t.assignedToId)
+            );
+
+            const inWindowSchedules = prevSchedulesRef.current.filter((s) =>
+              isDateInWindow(s.date, windowRange.from, windowRange.to)
+            );
+            const inWindowAssignments = prevAssignmentsRef.current.filter((a) =>
+              isDateInWindow(a.date, windowRange.from, windowRange.to)
+            );
+            const inWindowTasks = prevTasksRef.current.filter((t) =>
+              isDateInWindow(t.date, windowRange.from, windowRange.to)
+            );
+
+            const mergedSchedules = mergeRecordsById(inWindowSchedules, archiveSchedules);
+            const mergedAssignments = mergeRecordsById(inWindowAssignments, archiveAssignments);
+            const mergedTasks = mergeRecordsById(inWindowTasks, archiveTasks);
+
+            prevSchedulesRef.current = mergedSchedules;
+            prevAssignmentsRef.current = mergedAssignments;
+            prevTasksRef.current = mergedTasks;
+
+            setSchedules(mergedSchedules);
+            setMachineAssignments(mergedAssignments);
+            setSpecialTasks(mergedTasks);
+          })
+          .catch((archiveErr) => {
+            console.warn('[Supabase] Background archive sync skipped:', archiveErr?.message || archiveErr);
+          });
+      }
     } catch (err: any) {
+      if (workspaceLoadSeqRef.current !== mySeq) return;
       if (err instanceof ApiAuthError && err.pinRequired) {
+        try {
+          window.localStorage.setItem(PIN_PROTECTED_FLAG_KEY, '1');
+        } catch {
+          // Ignore storage errors
+        }
+        clearWorkspaceCache();
+        hasVisibleEmployeesRef.current = false;
+        setEmployees([]);
+        setSchedules([]);
+        prevSchedulesRef.current = [];
+        setMachineAssignments([]);
+        prevAssignmentsRef.current = [];
+        setSpecialTasks([]);
+        prevTasksRef.current = [];
         setIsPinRequired(true);
         setSyncStatus('connecting');
         setBootstrapError(null);
@@ -240,12 +476,15 @@ export default function App() {
         setBootstrapError(err?.message || 'Gagal memuat data dari Supabase.');
         try {
           const h = await supabaseApi.getHealth();
-          setHealth(h);
+          if (workspaceLoadSeqRef.current === mySeq) {
+            setHealth(h);
+          }
         } catch {
-          setHealth(null);
+          if (workspaceLoadSeqRef.current === mySeq) {
+            setHealth(null);
+          }
         }
       }
-    } finally {
       setIsLoadingData(false);
     }
   }, []);
@@ -253,6 +492,25 @@ export default function App() {
   useEffect(() => {
     initializeWorkspace();
   }, [initializeWorkspace]);
+
+  useEffect(() => {
+    if (!health || health.pinRequired || isPinRequired || employees.length === 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      writeSafeWorkspaceCache({
+        savedAt: Date.now(),
+        employees,
+        schedules,
+        machines,
+        zones,
+        machineAssignments,
+        specialTasks,
+        settings,
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [health, isPinRequired, employees, schedules, machines, zones, machineAssignments, specialTasks, settings]);
 
   const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -277,6 +535,15 @@ export default function App() {
 
   const handleLockWorkspace = () => {
     setApiAccessToken(null);
+    clearWorkspaceCache();
+    hasVisibleEmployeesRef.current = false;
+    setEmployees([]);
+    setSchedules([]);
+    prevSchedulesRef.current = [];
+    setMachineAssignments([]);
+    prevAssignmentsRef.current = [];
+    setSpecialTasks([]);
+    prevTasksRef.current = [];
     setPinInput('');
     setPinError(null);
     setIsPinRequired(true);
@@ -284,6 +551,12 @@ export default function App() {
 
   const handleSyncError = (e: any, fallbackMessage: string) => {
     if (e instanceof ApiAuthError && e.pinRequired) {
+      try {
+        window.localStorage.setItem(PIN_PROTECTED_FLAG_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
+      clearWorkspaceCache();
       setIsPinRequired(true);
       setSyncStatus('connecting');
       showToast('Sesi PIN diperlukan. Silakan masukkan PIN akses kembali.');
@@ -385,6 +658,7 @@ export default function App() {
   };
 
   const handleDeleteEmployee = (employeeId: string) => {
+    deletedEmployeeIdsRef.current.add(employeeId);
     const updatedEmployees = employees.filter((e) => e.id !== employeeId);
     const updatedSchedules = schedules.filter((s) => s.employeeId !== employeeId);
     const updatedAssignments = machineAssignments.map((a) =>

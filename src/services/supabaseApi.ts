@@ -74,6 +74,19 @@ export interface BootstrapResponse {
   machineAssignments: MachineAssignment[];
   specialTasks: SpecialTask[];
   settings: AppSettings;
+  meta?: {
+    pinRequired?: boolean;
+    projectId?: string;
+    windowed?: boolean;
+    from?: string;
+    to?: string;
+  };
+}
+
+export interface ArchiveBootstrapResponse {
+  schedules: ShiftSchedule[];
+  machineAssignments: MachineAssignment[];
+  specialTasks: SpecialTask[];
 }
 
 export const supabaseApi = {
@@ -92,8 +105,17 @@ export const supabaseApi = {
     return res;
   },
 
-  async getBootstrap(): Promise<BootstrapResponse> {
+  async getBootstrap(window?: { from: string; to: string }): Promise<BootstrapResponse> {
+    if (window?.from && window?.to) {
+      const params = new URLSearchParams({ from: window.from, to: window.to });
+      return apiFetch<BootstrapResponse>(`/api/bootstrap?${params.toString()}`);
+    }
     return apiFetch<BootstrapResponse>('/api/bootstrap');
+  },
+
+  async getBootstrapArchive(from: string, to: string): Promise<ArchiveBootstrapResponse> {
+    const params = new URLSearchParams({ scope: 'archive', from, to });
+    return apiFetch<ArchiveBootstrapResponse>(`/api/bootstrap?${params.toString()}`);
   },
 
   async saveEmployees(employees: UserAccount[]) {

@@ -12,7 +12,8 @@ import {
   getEmployeeGender, 
   sortNursesByShiftScheduleOrder, 
   getNurseScheduleGroupInfo,
-  getDoctorNickname
+  getDoctorNickname,
+  getTodayDateString
 } from '../utils/scheduler';
 import { isInvalidNurseAccount, isRecapOrSummaryIdentifier } from '../utils/bedValidation';
 import { 
@@ -283,7 +284,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         specialization: effectiveSpec,
         specialDuty: form.specialDuty !== undefined ? form.specialDuty : editingEmployee.specialDuty,
         skillLevel: form.skillLevel || editingEmployee.skillLevel || 'Senior',
-        createdAt: editingEmployee.createdAt || new Date().toISOString().substring(0, 10),
+        createdAt: editingEmployee.createdAt || getTodayDateString(),
       };
 
       const updated = employees.map((emp) =>
@@ -322,7 +323,7 @@ export const EmployeeManagementView: React.FC<EmployeeManagementViewProps> = ({
         specialization: (form.specialization || '').trim(),
         specialDuty: form.specialDuty,
         skillLevel: form.skillLevel || 'Senior',
-        createdAt: new Date().toISOString().substring(0, 10),
+        createdAt: getTodayDateString(),
       };
 
       onUpdateEmployees([...employees, newEmp]);

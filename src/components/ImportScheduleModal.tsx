@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ScheduleImportService, ImportParseResult } from '../domain/ScheduleImportService';
 import { Nurse, Machine, ShiftAssignment, AppSettings, SHIFT_TYPE_INFO, UserRole } from '../types';
+import { getTodayDateString } from '../utils/scheduler';
 
 export type ImportSourceTab = 'FILE' | 'PASTE';
 
@@ -63,7 +64,7 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
   onImportCompleted,
   showToast = () => {},
 }) => {
-  const currentMonth = defaultMonth || new Date().toISOString().substring(0, 7);
+  const currentMonth = defaultMonth || getTodayDateString().substring(0, 7);
   const [activeTab, setActiveTab] = useState<ImportSourceTab>(initialTab);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
   const [autoAllocateMachines, setAutoAllocateMachines] = useState<boolean>(true);
@@ -90,7 +91,7 @@ export const ImportScheduleModal: React.FC<ImportScheduleModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
-      setSelectedMonth(defaultMonth || new Date().toISOString().substring(0, 7));
+      setSelectedMonth(defaultMonth || getTodayDateString().substring(0, 7));
       setStep('SOURCE');
       setParseResult(null);
       setLocalNotice(null);

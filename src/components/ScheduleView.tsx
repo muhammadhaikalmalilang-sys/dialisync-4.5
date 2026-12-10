@@ -248,36 +248,52 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     return settings || INITIAL_SETTINGS;
   }, [settings]);
 
-  // Domain adapted machines & nurses
-  const domainMachines: Machine[] = useMemo(() => {
-    return (machines || []).map((m, idx) => ({
-      id: isNaN(Number(m.id)) ? idx + 1 : Number(m.id),
-      code: m.code,
-      name: `Mesin HD ${m.code}`,
-      brandModel: (m as any).brandModel || m.model || 'Nipro / Fresenius',
-      category: ((m as any).category || 'REGULER') as any,
-      status: (m.status === 'siap' || m.status === 'dipakai' || m.status === 'AKTIF') ? 'AKTIF' : (m.status === 'maintenance' || m.status === 'MAINTENANCE') ? 'MAINTENANCE' : 'RUSAK',
-      bay: m.bay || m.zone || 'Bay A',
-      operationalShift: (m as any).operationalShift || 'ALL',
-      notes: m.notes,
-    }));
+  // Domain adapted machines & nurses dengan mapping ID deterministik 1..N agar bebas bentrok
+  const { domainMachines, domainMachineIdByRealId, realMachineByDomainId } = useMemo(() => {
+    const idByReal = new Map<string, number>();
+    const realByDomain = new Map<number, HDMachine>();
+    const list: Machine[] = (machines || []).map((m, idx) => {
+      const domainId = idx + 1;
+      idByReal.set(m.id, domainId);
+      realByDomain.set(domainId, m);
+      return {
+        id: domainId,
+        code: m.code,
+        name: `Mesin HD ${m.code}`,
+        brandModel: (m as any).brandModel || m.model || 'Nipro / Fresenius',
+        category: ((m as any).category || 'REGULER') as any,
+        status: (m.status === 'siap' || m.status === 'dipakai' || m.status === 'AKTIF') ? 'AKTIF' : (m.status === 'maintenance' || m.status === 'MAINTENANCE') ? 'MAINTENANCE' : 'RUSAK',
+        bay: m.bay || m.zone || 'Bay A',
+        operationalShift: (m as any).operationalShift || 'ALL',
+        notes: m.notes,
+      };
+    });
+    return { domainMachines: list, domainMachineIdByRealId: idByReal, realMachineByDomainId: realByDomain };
   }, [machines]);
 
-  const domainNurses: Nurse[] = useMemo(() => {
-    return employees
+  const { domainNurses, domainNurseIdByEmpId, employeeByDomainNurseId } = useMemo(() => {
+    const idByEmp = new Map<string, number>();
+    const empByDomain = new Map<number, UserAccount>();
+    const list: Nurse[] = employees
       .filter((e) => (e.role === 'perawat' || e.role === 'pj_shift' || e.role === 'kepala_ruangan') && !isRecapOrSummaryIdentifier(e.name) && !isInvalidNurseAccount(e))
-      .map((e, idx) => ({
-        id: isNaN(Number(e.id)) ? idx + 1 : Number(e.id),
-        employeeId: e.id,
-        staffRole: e.role,
-        name: e.name,
-        nip: e.nip,
-        phone: e.phone,
-        role: e.role === 'kepala_ruangan' ? 'KARU' : e.role === 'pj_shift' ? 'KATIM' : 'PELAKSANA',
-        isActive: e.status === 'aktif',
-        skillLevel: e.skillLevel || 'Senior',
-        specialDuty: e.specialDuty,
-      }));
+      .map((e, idx) => {
+        const domainId = idx + 1;
+        idByEmp.set(e.id, domainId);
+        empByDomain.set(domainId, e);
+        return {
+          id: domainId,
+          employeeId: e.id,
+          staffRole: e.role,
+          name: e.name,
+          nip: e.nip,
+          phone: e.phone,
+          role: e.role === 'kepala_ruangan' ? 'KARU' : e.role === 'pj_shift' ? 'KATIM' : 'PELAKSANA',
+          isActive: e.status === 'aktif',
+          skillLevel: e.skillLevel || 'Senior',
+          specialDuty: e.specialDuty,
+        };
+      });
+    return { domainNurses: list, domainNurseIdByEmpId: idByEmp, employeeByDomainNurseId: empByDomain };
   }, [employees]);
 
   // All clinical staff (Kepala Ruangan, KATIM/PJ Shift, Perawat Pelaksana, AND Dokter HD) for Google Sheet Copy-Paste / Import
@@ -377,21 +393,25 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           resolvedDuty = names.join(', ');
         }
 
+        const nurseDomainId = domainNurseIdByEmpId.get(s.employeeId) ?? (isNaN(Number(s.employeeId)) ? 100000 + idx : Number(s.employeeId));
+        const mappedMachineIds = assignedIds.map((rawId) => domainMachineIdByRealId.get(rawId) ?? rawId);
+
         return {
           id: s.id,
           date: s.date,
-          nurseId: isNaN(Number(s.employeeId)) ? idx + 1 : Number(s.employeeId),
+          nurseId: nurseDomainId,
+          employeeId: s.employeeId,
           nurseName: emp?.name || s.employeeId,
           nursePhone: emp?.phone || '',
           shiftType: st as any,
-          assignedMachineIds: assignedIds,
+          assignedMachineIds: mappedMachineIds,
           isLeader,
           isWhatsAppSent: false,
           notes: s.note || '',
           specialDuty: resolvedDuty,
         };
       });
-  }, [schedules, employeeById, machineAssignmentsByEmpDate, monthPrefix, specialTasksByEmpDate]);
+  }, [schedules, employeeById, machineAssignmentsByEmpDate, monthPrefix, specialTasksByEmpDate, domainNurseIdByEmpId, domainMachineIdByRealId]);
 
   // Daily assignments for HeadNurseReportModal (Optimized O(N) using fast index maps)
   const currentDailyAssignments: ShiftAssignment[] = useMemo(() => {
@@ -416,21 +436,25 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           resolvedDuty = names.join(', ');
         }
 
+        const nurseDomainId = domainNurseIdByEmpId.get(s.employeeId) ?? (isNaN(Number(s.employeeId)) ? 100000 + idx : Number(s.employeeId));
+        const mappedMachineIds = assignedIds.map((rawId) => domainMachineIdByRealId.get(rawId) ?? rawId);
+
         return {
           id: s.id,
           date: s.date,
-          nurseId: isNaN(Number(s.employeeId)) ? idx + 1 : Number(s.employeeId),
+          nurseId: nurseDomainId,
+          employeeId: s.employeeId,
           nurseName: emp?.name || s.employeeId,
           nursePhone: emp?.phone || '',
           shiftType: st as any,
-          assignedMachineIds: assignedIds,
+          assignedMachineIds: mappedMachineIds,
           isLeader,
           isWhatsAppSent: false,
           notes: s.note || '',
           specialDuty: resolvedDuty,
         };
       });
-  }, [schedules, employeeById, machineAssignmentsByEmpDate, activeDateForReport, days, specialTasksByEmpDate]);
+  }, [schedules, employeeById, machineAssignmentsByEmpDate, activeDateForReport, days, specialTasksByEmpDate, domainNurseIdByEmpId, domainMachineIdByRealId]);
 
   const handleImportCompleted = (
     importedAssignments: ShiftAssignment[],
@@ -449,7 +473,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     const tempIdToNewEmpId = new Map<string, string>();
     const createdAccounts: UserAccount[] = [];
     const nowStamp = Date.now();
-    const todayIso = new Date().toISOString().substring(0, 10);
+    const todayIso = getTodayDateString();
 
     if (newNurses && newNurses.length > 0) {
       newNurses.forEach((nn, idx) => {
@@ -556,15 +580,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
           a.assignedMachineIds.forEach((mId) => {
             const rawIdStr = String(mId).trim();
-            const cleanDigits = rawIdStr.replace(/^MACH-/i, '').replace(/^M/i, '').trim();
+            const cleanDigits = rawIdStr.replace(/^mach-/i, '').replace(/^m/i, '').trim();
             const matchedMachine = machines.find((mach) =>
               mach.id === rawIdStr ||
-              mach.id === `MACH-${rawIdStr}` ||
-              mach.id === `MACH-${cleanDigits}` ||
+              mach.id.toLowerCase() === `mach-${rawIdStr.toLowerCase()}` ||
+              mach.id.toLowerCase() === `mach-${cleanDigits.toLowerCase()}` ||
               mach.code.toLowerCase() === rawIdStr.toLowerCase() ||
-              mach.id.replace(/^MACH-/i, '') === cleanDigits
+              mach.id.replace(/^mach-/i, '').toLowerCase() === cleanDigits.toLowerCase()
             );
-            const actualMachineId = matchedMachine ? matchedMachine.id : (rawIdStr.startsWith('MACH-') ? rawIdStr : `MACH-${rawIdStr}`);
+            const actualMachineId = matchedMachine
+              ? matchedMachine.id
+              : (rawIdStr.toLowerCase().startsWith('mach-') ? rawIdStr : `mach-${rawIdStr.toLowerCase()}`);
 
             newMachineAssignments.push({
               id: `${employeeId}_${a.date}_${shiftStr}_${actualMachineId}`,
@@ -655,16 +681,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       const newMachineAssignments: MachineAssignment[] = [];
       updatedAssignments.forEach((a) => {
         if (a.assignedMachineIds && a.assignedMachineIds.length > 0) {
-          const emp = employees.find(
-            (e) => String(e.id) === String(a.nurseId) || e.name.toLowerCase() === a.nurseName.toLowerCase()
-          );
-          const employeeId = emp ? emp.id : String(a.nurseId);
+          const emp =
+            (a.employeeId ? employeeById.get(a.employeeId) : undefined) ||
+            employeeByDomainNurseId.get(Number(a.nurseId)) ||
+            employees.find(
+              (e) => String(e.id) === String(a.nurseId) || e.name.toLowerCase() === a.nurseName.toLowerCase()
+            );
+          const employeeId = emp ? emp.id : (a.employeeId || String(a.nurseId));
           const shiftStr: 'pagi' | 'siang' = (a.shiftType || '').toLowerCase() === 'siang' ? 'siang' : 'pagi';
 
           a.assignedMachineIds.forEach((mId) => {
+            const realMach =
+              realMachineByDomainId.get(Number(mId)) ||
+              machines.find(
+                (mach) =>
+                  mach.id === String(mId) ||
+                  mach.code.toLowerCase() === String(mId).toLowerCase()
+              );
+            const actualMachineId = realMach ? realMach.id : String(mId);
             newMachineAssignments.push({
-              id: `${employeeId}_${a.date}_${shiftStr}_${mId}`,
-              machineId: String(mId),
+              id: `${employeeId}_${a.date}_${shiftStr}_${actualMachineId}`,
+              machineId: actualMachineId,
               nurseId: employeeId,
               date: a.date,
               shift: shiftStr,
@@ -674,7 +711,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       });
 
       const datesToReplace = new Set(updatedAssignments.map((a) => a.date));
-      const remainingMA = (machineAssignments || []).filter((ma) => !datesToReplace.has(ma.date));
+      const remainingMA = (machineAssignments || []).filter((ma) => ma.isOff || !datesToReplace.has(ma.date));
       onUpdateMachineAssignments([...remainingMA, ...newMachineAssignments]);
     }
     showScheduleToast(summaryMessage, 'success');
@@ -756,7 +793,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         !isInvalidNurseAccount(e)
     );
     const domainNurses: Nurse[] = nurseEmployees.map((e, idx) => ({
-      id: isNaN(Number(e.id)) ? idx + 1 : Number(e.id),
+      id: idx + 1,
+      employeeId: e.id,
       name: e.name,
       nip: e.nip || '',
       phone: e.phone || '',
@@ -765,9 +803,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       skillLevel: e.skillLevel || 'Senior',
       specialDuty: null,
     }));
+    const genEmpByDomainId = new Map<number, UserAccount>(
+      nurseEmployees.map((e, idx) => [idx + 1, e])
+    );
 
     const domainMachines: Machine[] = (machines || []).map((m, idx) => ({
-      id: isNaN(Number(m.id)) ? idx + 1 : Number(m.id),
+      id: idx + 1,
       code: m.code,
       name: m.name || `Mesin ${m.code}`,
       bay: m.bay || m.zone || 'Bay Reguler',
@@ -846,11 +887,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
     // Konversi hasil pembagian shift menjadi ShiftSchedule murni (tanpa tugas khusus otomatis)
     assignments.forEach((a) => {
-      const matchedEmp = nurseEmployees.find(
-        (e, idx) =>
-          (isNaN(Number(e.id)) ? idx + 1 : Number(e.id)) === a.nurseId ||
-          e.name.toLowerCase() === a.nurseName.toLowerCase()
-      );
+      const matchedEmp =
+        genEmpByDomainId.get(Number(a.nurseId)) ||
+        nurseEmployees.find((e) => e.name.toLowerCase() === a.nurseName.toLowerCase());
       if (!matchedEmp) return;
 
       const key = `${matchedEmp.id}_${a.date}`;

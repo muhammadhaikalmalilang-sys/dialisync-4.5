@@ -32,7 +32,8 @@ interface RoomFloorPlanProps {
   onSelectMachine: (machine: HDMachine, assignment?: MachineAssignment) => void;
   onRegisterMachine?: (code: string) => void;
   onApplySketchLayout: () => void;
-  onAutoAssign: () => void;
+  onRotateAssign: () => void;
+  onRandomAssign: () => void;
   onToggleAreaPower?: (machineIds: string[], turnOff: boolean, areaName: string, reason?: string) => void;
   onOpenAreaPowerModal?: (areaName: string, machineIds: string[]) => void;
   onToggleMachinePower?: (machineId: string, turnOff: boolean, reason?: string) => void;
@@ -50,7 +51,8 @@ export const RoomFloorPlan: React.FC<RoomFloorPlanProps> = ({
   onSelectMachine,
   onRegisterMachine,
   onApplySketchLayout,
-  onAutoAssign,
+  onRotateAssign,
+  onRandomAssign,
   onToggleAreaPower,
   onOpenAreaPowerModal,
   onToggleMachinePower,
@@ -503,15 +505,26 @@ export const RoomFloorPlan: React.FC<RoomFloorPlanProps> = ({
           </div>
 
             {canManage && (
-              <button
-                type="button"
-                onClick={onAutoAssign}
-                className="w-full sm:w-auto px-3 py-1.5 bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 text-white rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer min-h-[34px]"
-                title="Klik 1 kali untuk melakukan ploting acak berurutan sesuai denah secara adil & merata. Klik ulang untuk mengacak kembali secara adil."
-              >
-                <Shuffle className="w-3.5 h-3.5 animate-pulse shrink-0" />
-                <span>Plotting Berurutan (Acak Adil)</span>
-              </button>
+              <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={onRotateAssign}
+                  className="px-3 py-1.5 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer min-h-[34px]"
+                  title="Geser alokasi mesin +1 blok berurutan dari hari kerja sebelumnya (mis. A01–A03 ➜ A04–A06)"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                  <span>Rotasi Bergeser</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRandomAssign}
+                  className="px-3 py-1.5 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center space-x-1.5 transition active:scale-95 cursor-pointer min-h-[34px]"
+                  title="Acak ulang pembagian blok mesin secara adil & merata"
+                >
+                  <Shuffle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Acak Ulang</span>
+                </button>
+              </div>
             )}
         </div>
       </div>
